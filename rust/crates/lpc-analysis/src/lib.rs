@@ -4450,9 +4450,6 @@ fn whole_line_macro_arguments(
     let line_start = source[..call.range.start]
         .rfind('\n')
         .map_or(0, |index| index + 1);
-    let line_end = source[call.range.end..]
-        .find('\n')
-        .map_or(source.len(), |index| call.range.end + index);
     if !source[line_start..call.range.start].trim().is_empty() {
         return None;
     }
@@ -4469,7 +4466,12 @@ fn whole_line_macro_arguments(
         return None;
     }
     let close = matching_paren(source, open)?;
-    let suffix = source[close + 1..line_end].trim();
+    // A multiline invocation ends on the closing parenthesis's line.
+    let after_close = close + 1;
+    let line_end = source[after_close..]
+        .find('\n')
+        .map_or(source.len(), |index| after_close + index);
+    let suffix = source[after_close..line_end].trim();
     if !suffix.is_empty() && suffix != ";" {
         return None;
     }
@@ -9064,6 +9066,34 @@ mod tests {
                 .iter()
                 .any(|candidate| candidate.label == "query_score")
         );
+    }
+
+    #[test]
+    fn indexes_multiline_macro_calls_and_rejects_trailing_tokens() {
+        for newline in ["\n", "\r\n"] {
+            let source = [
+                "#define DECLARE(name, value) int name = value;",
+                "DECLARE(first,",
+                "    42);",
+                "DECLARE(ignored, ({",
+                "    \"中文\", \"nested)\"",
+                "})),",
+                "DECLARE(last, 7);",
+            ]
+            .join(newline);
+            let mut db = database(&source);
+            let symbols = db.macro_generated_document_symbols("file:///demo.c");
+            let first = symbols.iter().find(|s| s.name == "first").unwrap();
+            assert_eq!(first.range.start.line, 1);
+            assert_eq!(first.range.end.line, 2);
+            assert_eq!(
+                symbols
+                    .iter()
+                    .map(|s| s.name.as_str())
+                    .collect::<HashSet<_>>(),
+                HashSet::from(["first", "last"])
+            );
+        }
     }
 
     #[test]
