@@ -101,7 +101,7 @@ jobs:
         run: node --input-type=module -e "import fs from 'node:fs'; import {checkVsixLocalization} from './scripts/localization/check-vsix-localization.mjs'; const files=fs.readdirSync('.').filter(f=>f.startsWith('lpc-support-')&&f.endsWith('.vsix')); if(files.length!==1) throw new Error('Expected exactly one built VSIX'); console.log(JSON.stringify(await checkVsixLocalization(files[0],{target:'win32-x64'})));"
 
       - name: Upload VSIX artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lpc-support-vsix
           path: lpc-support-*.vsix
@@ -130,7 +130,7 @@ jobs:
           - os: macos-15-intel
             target: darwin-x64
             java-version: 17
-          - os: macos-14
+          - os: macos-15
             target: darwin-arm64
             java-version: 17
     runs-on: ${{ matrix.os }}
@@ -165,7 +165,7 @@ jobs:
           npm run test:rust-smoke
           npm run test:rust-localization
       - name: Upload platform VSIX
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lpc-support-${{ matrix.target }}
           path: lpc-support-*.vsix
