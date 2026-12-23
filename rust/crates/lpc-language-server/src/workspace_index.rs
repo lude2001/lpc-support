@@ -934,6 +934,67 @@ mod tests {
     }
 
     #[test]
+    fn queries_saved_a2_fixture_without_open_documents_or_snapshot_rebuilds() {
+        use crate::workspace::{WorkspaceQueries, configure_workspace};
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .unwrap()
+            .join("test/ai-query");
+        let config = serde_json::from_value(serde_json::json!({
+            "resolvedConfig": { "simulatedEfunFile": "/simul_efun" }
+        }))
+        .unwrap();
+        let mut database = AnalysisDatabase::default();
+        let inputs = configure_workspace(
+            &mut database,
+            &[root.to_str().unwrap().to_owned()],
+            &[config],
+            &[],
+        );
+        let analysis = Arc::new(Mutex::new(database));
+        let result = WorkspaceIndexController::default().rebuild(
+            inputs.roots,
+            inputs.definitions,
+            inputs.workspaces,
+            vec![],
+            Arc::clone(&analysis),
+        );
+        assert_eq!(result.status, "ready");
+        assert_eq!(result.indexed_files, 5);
+        let mut database = analysis.lock().unwrap();
+        let builds = database.metrics().snapshot_build_count;
+        let uri = |name| source_file_uri(&root.join(name)).unwrap();
+        let player = uri("player.c");
+        let call = Position {
+            line: 5,
+            character: 25,
+        };
+        for _ in 0..2 {
+            let mut queries = WorkspaceQueries::new(&mut database);
+            let definitions = queries.definition(&player, call);
+            assert_eq!(definitions.len(), 1);
+            assert_eq!(definitions[0].uri, uri("base.c"));
+            assert_eq!(queries.references(&player, call, false).len(), 1);
+            assert!(
+                queries
+                    .hover(&player, call)
+                    .unwrap()
+                    .contents
+                    .contains("恢复期限")
+            );
+            assert_eq!(queries.workspace_symbols("priority").len(), 2);
+            assert!(queries.diagnostics(&player).is_empty());
+            let errors = queries.workspace_diagnostics("");
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].uri, uri("broken.c"));
+            assert_eq!(errors[0].diagnostics[0].code, "syntax-error");
+        }
+        assert_eq!(database.metrics().snapshot_build_count, builds);
+    }
+
+    #[test]
     fn indexes_cross_file_definitions_without_query_time_scanning() {
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)
