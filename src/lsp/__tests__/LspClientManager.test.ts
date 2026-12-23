@@ -286,7 +286,7 @@ describe('LspClientManager activation', () => {
     ])('preserves the crash restart limit and localizes its explanation in %s', async (language, message) => {
         (vscodeMock.env as { language: string }).language = language;
         let timestamp = 1_000;
-        const handler = createLspClientErrorHandler('LPC Support Rust', 3, () => timestamp);
+        const handler = createLspClientErrorHandler('LPC[FluffOS] Language Server', 3, () => timestamp);
 
         expect(await handler.error(new Error('stream destroyed'), undefined, 1)).toEqual({
             action: 1,

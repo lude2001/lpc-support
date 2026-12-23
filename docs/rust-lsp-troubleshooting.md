@@ -1,6 +1,6 @@
 # Rust LSP 故障排查
 
-LPC Support 的生产语言能力由 VS Code 中的 TypeScript 宿主启动随扩展打包的 Rust 语言服务器。补全、悬浮、跳转、引用、重命名、诊断、语义高亮、文档符号、格式化和工作区索引都依赖这个进程。旧 TypeScript 语言服务器已于 2026-09 正式退役并从仓库删除，Rust sidecar 是唯一语言服务器入口，不存在任何 TypeScript 回退。
+LPC[FluffOS] 的生产语言能力由 VS Code 中的 TypeScript 宿主启动随扩展打包的 Rust 语言服务器。补全、悬浮、跳转、引用、重命名、诊断、语义高亮、文档符号、格式化和工作区索引都依赖这个进程。旧 TypeScript 语言服务器已于 2026-09 正式退役并从仓库删除，Rust sidecar 是唯一语言服务器入口，不存在任何 TypeScript 回退。
 
 ## 先确认项目配置
 

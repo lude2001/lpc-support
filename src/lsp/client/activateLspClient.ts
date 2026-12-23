@@ -102,12 +102,12 @@ function createLanguageClient(context: vscode.ExtensionContext): LanguageClient 
         connectionOptions: {
             maxRestartCount: 3
         },
-        errorHandler: createLspClientErrorHandler(vscode.l10n.t('LPC Support Rust'), 3)
+        errorHandler: createLspClientErrorHandler(vscode.l10n.t('LPC[FluffOS] Language Server'), 3)
     };
 
     return new LanguageClient(
         'lpc-support-rust',
-        vscode.l10n.t('LPC Support Rust'),
+        vscode.l10n.t('LPC[FluffOS] Language Server'),
         serverOptions,
         clientOptions
     );

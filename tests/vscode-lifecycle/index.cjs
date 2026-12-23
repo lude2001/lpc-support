@@ -19,7 +19,7 @@ async function run() {
     await vscode.window.showTextDocument(document);
 
     const extension = vscode.extensions.getExtension('ludexiang.lpc-support');
-    assert.ok(extension, 'The LPC Support development extension was not loaded.');
+    assert.ok(extension, 'The LPC[FluffOS] development extension was not loaded.');
     await extension.activate();
 
     const callPosition = new vscode.Position(2, 23);
