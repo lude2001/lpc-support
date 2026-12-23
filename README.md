@@ -485,7 +485,7 @@ For more background on the development-environment boundaries and LPC developmen
 
 **Donation Support**
 
-Thanks to Niepan, Ruyue, Xueheche, Dianxiaoer, Xuanzhuan, Yuanfen, Youruo, Guqingyi, Tianshaguxing, Xiaojieao, Chuqianqiu, Ren'aoxiang, Xiachen, Chuanchuan de Guang, Huozhe de Jiangshi, and other friends for their support.
+Thanks to Niepan, Ruyue, Xueheche, Dianxiaoer, Xuanzhuan, Yuanfen, Youruo, Guqingyi, Tianshaguxing, Xiaojieao, Chuqianqiu, Ren'aoxiang, Xiachen, Chuanchuan de Guang, Huozhe de Jiangshi, Di Yitian (帝一天), and other friends for their support.
 
 ## Links
 
