@@ -104,6 +104,7 @@ fn preprocessor_workspace_configs(
                 .and_then(|workspace| workspace.resolved_config.as_ref());
             WorkspacePreprocessorConfig {
                 root: PathBuf::from(root),
+                restrict_to_root: false,
                 include_directories: resolved
                     .map(|config| {
                         config
@@ -172,7 +173,15 @@ impl<'a> WorkspaceQueries<'a> {
     }
 
     pub fn definition(&mut self, uri: &str, position: Position) -> Vec<Location> {
-        self.database.definition(uri, position)
+        self.definition_lookup(uri, position).0
+    }
+
+    pub fn definition_lookup(
+        &mut self,
+        uri: &str,
+        position: Position,
+    ) -> (Vec<Location>, lpc_analysis::DefinitionOrigin) {
+        self.database.definition_lookup(uri, position)
     }
 
     pub fn references(

@@ -1,6 +1,7 @@
 pub mod document_store;
 pub mod document_symbols;
 pub mod efun_docs;
+pub mod mcp;
 pub mod messages;
 pub mod project_preprocessor;
 pub mod semantic_tokens;

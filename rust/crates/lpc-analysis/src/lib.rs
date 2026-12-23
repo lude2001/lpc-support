@@ -40,6 +40,19 @@ pub struct Range {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DefinitionOrigin {
+    Missing,
+    Directive,
+    Macro,
+    Scoped,
+    Member,
+    Local,
+    Visible,
+    WorkspaceFallback,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Location {
     pub uri: String,
     pub range: Range,
@@ -1308,13 +1321,30 @@ impl AnalysisDatabase {
             .map_or_else(Vec::new, |file| file.folding_ranges.clone())
     }
 
+    /// Validate against the indexed text, including UTF-16 surrogate boundaries.
+    pub fn valid_query_position(&self, uri: &str, position: Position) -> bool {
+        self.files.get(uri).is_some_and(|file| {
+            lsp_position_to_byte(&file.source, position)
+                .is_some_and(|offset| !file.source[..offset].ends_with('\r'))
+        })
+    }
+
     pub fn definition(&mut self, uri: &str, position: Position) -> Vec<Location> {
+        self.definition_lookup(uri, position).0
+    }
+
+    pub fn definition_lookup(
+        &mut self,
+        uri: &str,
+        position: Position,
+    ) -> (Vec<Location>, DefinitionOrigin) {
+        use DefinitionOrigin::*;
         self.metrics.query_count += 1;
         let Some(origin) = self.files.get(uri) else {
-            return Vec::new();
+            return (Vec::new(), Missing);
         };
         let Some(offset) = lsp_position_to_byte(&origin.source, position) else {
-            return Vec::new();
+            return (Vec::new(), Missing);
         };
         if let Some(path) = directive_path_on_line(&origin.source, offset) {
             if valid_identifier(&path)
@@ -1323,78 +1353,92 @@ impl AnalysisDatabase {
                 && let Some((macro_uri, macro_file, definition)) =
                     self.resolve_macro_definition(uri, &path, offset)
             {
-                return vec![Location {
-                    uri: macro_uri.to_owned(),
-                    range: byte_range_to_lsp(&macro_file.source, definition.selection.clone()),
-                }];
+                return (
+                    vec![Location {
+                        uri: macro_uri.to_owned(),
+                        range: byte_range_to_lsp(&macro_file.source, definition.selection.clone()),
+                    }],
+                    Macro,
+                );
             }
             if self.macro_is_locally_undefined(uri, &path, offset) {
-                return Vec::new();
+                return (Vec::new(), Missing);
             }
             let resolved_path = self.resolve_path_token(&path).unwrap_or(path);
-            return self
-                .files
-                .iter()
-                .filter(|(candidate_uri, _)| {
-                    self.dependency_matches(uri, &resolved_path, candidate_uri)
-                })
-                .map(|(candidate_uri, _)| Location {
-                    uri: candidate_uri.clone(),
-                    range: Range {
-                        start: Position {
-                            line: 0,
-                            character: 0,
+            return (
+                self.files
+                    .iter()
+                    .filter(|(candidate_uri, _)| {
+                        self.dependency_matches(uri, &resolved_path, candidate_uri)
+                    })
+                    .map(|(candidate_uri, _)| Location {
+                        uri: candidate_uri.clone(),
+                        range: Range {
+                            start: Position {
+                                line: 0,
+                                character: 0,
+                            },
+                            end: Position {
+                                line: 0,
+                                character: 0,
+                            },
                         },
-                        end: Position {
-                            line: 0,
-                            character: 0,
-                        },
-                    },
-                })
-                .collect();
+                    })
+                    .collect(),
+                Directive,
+            );
         }
         let Some(range) = identifier_range(origin, offset) else {
-            return Vec::new();
+            return (Vec::new(), Missing);
         };
         let Some(name) = origin.source.get(range.clone()).map(str::to_owned) else {
-            return Vec::new();
+            return (Vec::new(), Missing);
         };
         if let Some((macro_uri, macro_file, definition)) =
             self.resolve_macro_reference_definition(uri, &name, offset)
         {
-            return vec![Location {
-                uri: macro_uri.to_owned(),
-                range: byte_range_to_lsp(&macro_file.source, definition.selection.clone()),
-            }];
+            return (
+                vec![Location {
+                    uri: macro_uri.to_owned(),
+                    range: byte_range_to_lsp(&macro_file.source, definition.selection.clone()),
+                }],
+                Macro,
+            );
         }
         if self.macro_is_locally_undefined(uri, &name, offset) {
-            return Vec::new();
+            return (Vec::new(), Missing);
         }
         if let Some(qualifier) = scope_access_qualifier(&origin.source, range.start) {
             if qualifier == "efun" {
-                return Vec::new();
+                return (Vec::new(), Missing);
             }
-            return self.scoped_symbol_locations(uri, &qualifier, &name);
+            return (self.scoped_symbol_locations(uri, &qualifier, &name), Scoped);
         }
         if is_member_access(&origin.source, range.start) {
             if let Some(location) = self.typed_member_definition(uri, range.start, &name) {
-                return vec![location];
+                return (vec![location], Member);
             }
-            return self.object_member_definitions(uri, range.start, &name);
+            return (
+                self.object_member_definitions(uri, range.start, &name),
+                Member,
+            );
         }
 
         let candidates = resolved_symbols(origin, &name, offset);
         if let Some(symbol) = candidates.first() {
-            return vec![Location {
-                uri: uri.to_owned(),
-                range: byte_range_to_lsp(&origin.source, symbol.selection.clone()),
-            }];
+            return (
+                vec![Location {
+                    uri: uri.to_owned(),
+                    range: byte_range_to_lsp(&origin.source, symbol.selection.clone()),
+                }],
+                Local,
+            );
         }
 
         if self.external_functions.contains_key(&name)
             && !self.search_efun_definition_in_inheritance_chain
         {
-            return Vec::new();
+            return (Vec::new(), Missing);
         }
 
         let visible = self.callable_visible_uris(uri);
@@ -1420,7 +1464,7 @@ impl AnalysisDatabase {
             })
             .collect::<Vec<_>>();
         if !visible_locations.is_empty() {
-            return visible_locations;
+            return (visible_locations, Visible);
         }
         let workspace_locations = self
             .files
@@ -1443,9 +1487,11 @@ impl AnalysisDatabase {
             })
             .collect::<Vec<_>>();
         if workspace_locations.len() == 1 {
-            workspace_locations
+            (workspace_locations, WorkspaceFallback)
+        } else if workspace_locations.is_empty() {
+            (Vec::new(), Missing)
         } else {
-            Vec::new()
+            (Vec::new(), WorkspaceFallback)
         }
     }
 
