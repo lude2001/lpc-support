@@ -35,7 +35,7 @@
 | Efun 正文、分类与物化 | `config/efun-docs/`、`src/efun/`、Rust `efun_docs.rs` | M5 全量双语资源；结构基线和两个消费者一致性 |
 | 代码片段 | `snippets/lpc*.json` | 清单本地化路径；9 个 key/prefix/body 不变、单一贡献、说明双语 |
 | 生成骨架与 GLM 输出正文 | `FunctionDocumentationAuthoringService.ts`、`src/glm4Client.ts` | M6 独立语言设置；两入口、四种界面/输出语言组合及已有正文保护 |
-| 使用说明和本次变更说明 | `README.md`、`README.en.md`、`docs/CONTRIBUTING.md`、`CHANGELOG.md` | M7 实际功能说明与验收证据；不将开发过程混入用户更新日志 |
+| 使用说明和本次变更说明 | `README.md`、`README.zh-CN.md`、`docs/CONTRIBUTING.md`、`CHANGELOG.md` | M7 实际功能说明与验收证据；不将开发过程混入用户更新日志 |
 
 ## 3. 消息和资源的边界检查
 

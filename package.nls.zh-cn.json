@@ -20,7 +20,7 @@
   "commands.lpc.errorTree.copyError.title": "复制错误信息",
   "viewsContainers.lpc-activitybar.title": "LPC",
   "views.lpcErrorTree.name": "错误诊断中心",
-  "configuration.title": "LPC Support 配置",
+  "configuration.title": "LPC[FluffOS] 配置",
   "configuration.lpc.enableUnusedGlobalVarCheck.description": "启用未使用的全局变量检查。默认关闭，以避免 LPC 继承链和头文件共享变量导致的误报。",
   "configuration.lpc.enableUnusedParameterCheck.description": "启用未使用的函数参数检查。只检查带函数体的实现并忽略下划线前缀参数；默认关闭，以避免回调和覆盖函数的约定参数产生噪声。",
   "configuration.lpc.enforceLocalVariableDeclarationAtBlockStart.description": "启用“局部变量定义必须在可执行语句或代码块开头”的检查。FluffOS 新版本通常不需要此限制。",

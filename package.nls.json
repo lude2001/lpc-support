@@ -20,7 +20,7 @@
   "commands.lpc.errorTree.copyError.title": "Copy Error Information",
   "viewsContainers.lpc-activitybar.title": "LPC",
   "views.lpcErrorTree.name": "Diagnostics Center",
-  "configuration.title": "LPC Support Configuration",
+  "configuration.title": "LPC[FluffOS] Configuration",
   "configuration.lpc.enableUnusedGlobalVarCheck.description": "Enable checks for unused global variables. Disabled by default to avoid false positives from LPC inheritance chains and variables shared through headers.",
   "configuration.lpc.enableUnusedParameterCheck.description": "Enable checks for unused function parameters. Only implementations with a function body are checked, and parameters prefixed with an underscore are ignored. Disabled by default to avoid noise from conventional callback and override parameters.",
   "configuration.lpc.enforceLocalVariableDeclarationAtBlockStart.description": "Require local variable declarations at the start of an executable statement or code block. Recent FluffOS versions usually do not require this restriction.",

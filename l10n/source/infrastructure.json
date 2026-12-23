@@ -58,7 +58,7 @@
     "LPC workspace index build failed: {0}. Click to retry.": "LPC 工作区预热索引构建失败：{0}。点击可重试。",
     "The bundled Rust LPC language server is missing at {0}. Reinstall the platform-specific extension package or run npm run build:rust.": "打包的 Rust LPC 语言服务器缺失：{0}。请重新安装对应平台的扩展包，或运行 npm run build:rust。",
     "LPC LSP": "LPC LSP",
-    "LPC Support Rust": "LPC Support Rust",
+    "LPC[FluffOS] Language Server": "LPC[FluffOS] 语言服务器",
     "{0} server crashed {1} times in the last 3 minutes. The server will not be restarted. See the LPC LSP output for details.": "{0} 服务器在最近 3 分钟内崩溃了 {1} 次。服务器将不再重启，详情请查看 LPC LSP 输出。",
     "$(play) Start driver": "$(play) 启动驱动",
     "Start the MUD driver": "启动 MUD 驱动程序",

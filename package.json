@@ -2,7 +2,7 @@
   "name": "lpc-support",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.52.20",
+  "version": "0.60.0",
   "publisher": "ludexiang",
   "author": {
     "name": "easyCat",
@@ -600,7 +600,7 @@
     "config/efun-docs/**",
     "docs/rust-lsp-troubleshooting.md",
     "README.md",
-    "README.en.md",
+    "README.zh-CN.md",
     "CHANGELOG.md",
     "icon.png",
     "LICENSE",
