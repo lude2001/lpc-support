@@ -485,7 +485,13 @@ For more background on the development-environment boundaries and LPC developmen
 
 **Donation Support**
 
-Thanks to Niepan, Ruyue, Xueheche, Dianxiaoer, Xuanzhuan, Yuanfen, Youruo, Guqingyi, Tianshaguxing, Xiaojieao, Chuqianqiu, Ren'aoxiang, Xiachen, Chuanchuan de Guang, Huozhe de Jiangshi, and other friends for their support.
+Thanks to Niepan, Ruyue, Xueheche, Dianxiaoer, Xuanzhuan, Yuanfen, Youruo, Guqingyi, Tianshaguxing, Xiaojieao, Chuqianqiu, Ren'aoxiang, Xiachen, Chuanchuan de Guang, Huozhe de Jiangshi, Di Yitian (帝一天), and other friends for their support.
+
+If LPC[FluffOS] helps you build your projects, you can support ongoing development and maintenance by scanning the QR code below with Alipay.
+
+<p align="center">
+  <a href="./media/alipay-donation.jpg"><img src="./media/alipay-donation.jpg" width="280" alt="Alipay QR code for donations to LPC[FluffOS]"></a>
+</p>
 
 ## Links
 

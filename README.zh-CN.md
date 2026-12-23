@@ -533,7 +533,13 @@ LPC[FluffOS] 的静态分析和语言服务设计参考了 [jlchmura/lpc-languag
 
 **捐赠支持**
 
-感谢涅槃、如月、血河车、店小二、旋转、缘分、幽若、顾青衣、天煞孤星、小桀骜、楚千秋、任翱翔、夏晨、穿穿的光、活着的僵尸等朋友的支持。
+感谢涅槃、如月、血河车、店小二、旋转、缘分、幽若、顾青衣、天煞孤星、小桀骜、楚千秋、任翱翔、夏晨、穿穿的光、活着的僵尸、帝一天等朋友的支持。
+
+如果 LPC[FluffOS] 对你有帮助，欢迎使用支付宝扫描下方二维码，支持项目的持续开发与维护。
+
+<p align="center">
+  <a href="./media/alipay-donation.jpg"><img src="./media/alipay-donation.jpg" width="280" alt="支付宝收款码，支持 LPC[FluffOS] 开发与维护"></a>
+</p>
 
 ## 链接
 
