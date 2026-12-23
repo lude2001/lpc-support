@@ -154,6 +154,8 @@ CI 在每个平台打包后运行该原生 sidecar 的 stdio smoke，全部通�
 
 ## 参考文档
 
+- [AI 开发与调试路线图及验收标准（0.61–0.64）](ai-development-roadmap.md)
+
 - [README](../README.md)
 - [Rust LSP 一次性重构实施计划](rust-lsp-implementation-plan.md)
 - [Rust LSP 故障排查](rust-lsp-troubleshooting.md)
