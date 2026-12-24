@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- Reduced cold startup time for large LSP and MCP workspaces by preparing files concurrently, with up to four workers per process. Cache checks and unsaved editor changes remain isolated.
+- 加快大型工作区的 LSP 和 MCP 冷启动。每个进程最多四路并行分析，保留缓存校验和未保存文档保护。
+
 - Added Windows editor attach debugging and a paged FluffOS object browser. Validated cache contents before reuse and skipped unchanged snapshot writes.
 - 新增 Windows 编辑器附加调试、运行时对象筛选与翻页。索引缓存增加内容校验，跳过未变更快照的重复写入。
 

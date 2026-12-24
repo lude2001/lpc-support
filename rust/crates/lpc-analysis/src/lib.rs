@@ -304,6 +304,13 @@ struct MacroDefinition {
     active_until: usize,
 }
 
+/// Immutable per-file work that can finish before taking the workspace lock.
+/// Only the database can publish a snapshot or decide whether an overlay wins.
+pub struct PreparedAnalysis {
+    file: FileAnalysis,
+    build_micros: u64,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct FileAnalysis {
     version: i32,
@@ -590,6 +597,25 @@ impl AnalysisDatabase {
         if version < 0 && self.files.get(uri).is_some_and(|file| file.version >= 0) {
             return;
         }
+        let prepared = Self::prepare(version, revision, tree, source, preprocessed_environment);
+        self.publish(uri, prepared);
+    }
+
+    pub fn prepare_indexed_source(
+        tree: &Tree,
+        source: &str,
+        environment: PreprocessedEnvironment<'_>,
+    ) -> PreparedAnalysis {
+        Self::prepare(-1, 0, tree, source, Some(environment))
+    }
+
+    fn prepare(
+        version: i32,
+        revision: u64,
+        tree: &Tree,
+        source: &str,
+        preprocessed_environment: Option<PreprocessedEnvironment<'_>>,
+    ) -> PreparedAnalysis {
         let started_at = Instant::now();
         let mut symbols = Vec::new();
         collect_symbols(tree.root_node(), source, &mut symbols);
@@ -646,9 +672,8 @@ impl AnalysisDatabase {
             .collect();
         let dependencies = collect_dependencies(tree.root_node(), source, active_includes);
         let inherits = collect_inherits(tree.root_node(), source);
-        self.files.insert(
-            uri.to_owned(),
-            FileAnalysis {
+        PreparedAnalysis {
+            file: FileAnalysis {
                 version,
                 revision,
                 source: source.to_owned(),
@@ -678,13 +703,22 @@ impl AnalysisDatabase {
                 macro_tracking_precise: preprocessed_environment.is_some(),
                 macro_generated_symbols,
             },
-        );
+            build_micros: started_at.elapsed().as_micros().min(u128::from(u64::MAX)) as u64,
+        }
+    }
+
+    pub fn publish(&mut self, uri: &str, prepared: PreparedAnalysis) {
+        // The user may have opened this file while a worker was parsing disk contents.
+        let indexed = prepared.file.version < 0;
+        if indexed && self.files.get(uri).is_some_and(|file| file.version >= 0) {
+            return;
+        }
+        let previous = self.files.insert(uri.to_owned(), prepared.file);
+        self.metrics.indexed_file_count += u64::from(indexed);
+        self.metrics.indexed_file_count -= u64::from(previous.is_some_and(|file| file.version < 0));
         self.invalidate_dependency_graph();
         self.metrics.snapshot_build_count += 1;
-        self.metrics.total_build_time_micros +=
-            started_at.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
-        self.metrics.indexed_file_count =
-            self.files.values().filter(|file| file.version < 0).count() as u64;
+        self.metrics.total_build_time_micros += prepared.build_micros;
     }
 
     pub fn index_source(&mut self, uri: &str, tree: &Tree, source: &str) {
@@ -702,10 +736,10 @@ impl AnalysisDatabase {
     }
 
     pub fn remove(&mut self, uri: &str) {
-        self.files.remove(uri);
+        if self.files.remove(uri).is_some_and(|file| file.version < 0) {
+            self.metrics.indexed_file_count -= 1;
+        }
         self.invalidate_dependency_graph();
-        self.metrics.indexed_file_count =
-            self.files.values().filter(|file| file.version < 0).count() as u64;
     }
 
     pub fn remove_indexed(&mut self, uri: &str) {
@@ -755,8 +789,7 @@ impl AnalysisDatabase {
     }
 
     pub fn invalidate(&mut self, uri: &str) {
-        self.files.remove(uri);
-        self.invalidate_dependency_graph();
+        self.remove(uri);
     }
 
     pub fn clear_indexed(&mut self) {
@@ -7195,6 +7228,37 @@ mod tests {
         let mut database = AnalysisDatabase::default();
         database.index_source(uri, &tree, source);
         database
+    }
+
+    #[test]
+    fn publishing_disk_snapshots_preserves_overlays_and_exact_counts() {
+        let uri = "file:///demo.c";
+        let source = "int disk;";
+        let mut parser = Parser::new();
+        parser
+            .set_language(&tree_sitter_lpc_support::LANGUAGE.into())
+            .unwrap();
+        let tree = parser.parse(source, None).unwrap();
+        let mut db = AnalysisDatabase::default();
+        db.index_source(uri, &tree, source);
+        db.index_source(uri, &tree, source);
+        assert_eq!(db.metrics().indexed_file_count, 1);
+        let pending = AnalysisDatabase::prepare_indexed_source(
+            &tree,
+            source,
+            (&[], &HashMap::new(), &[], &[]),
+        );
+        let overlay = "int unsaved;";
+        db.update(uri, 5, 1, &parser.parse(overlay, None).unwrap(), overlay);
+        db.publish(uri, pending);
+        assert_eq!(db.document_version(uri), Some(5));
+        assert_eq!(db.metrics().indexed_file_count, 0);
+        assert_eq!(db.metrics().snapshot_build_count, 3);
+        db.invalidate(uri);
+        db.index_source(uri, &tree, source);
+        db.invalidate(uri);
+        db.remove(uri);
+        assert_eq!(db.metrics().indexed_file_count, 0);
     }
 
     #[test]

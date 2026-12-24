@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
     },
     thread,
     time::{Instant, UNIX_EPOCH},
@@ -358,33 +358,25 @@ fn index_roots_with_cache(
         cached_files,
         ..WorkspaceIndexResult::default()
     };
-    let mut parser = Parser::new();
-    if parser
-        .set_language(&tree_sitter_lpc_support::LANGUAGE.into())
-        .is_err()
-    {
-        result.failed_files = result.total_files;
-        return result;
-    }
-    let mut preprocessor = ProjectPreprocessor::default();
-    preprocessor.configure(definitions, workspaces);
-    for (path, source) in options.open_headers {
-        preprocessor.set_open_header(&path, &source);
-    }
-
-    for path in files {
-        if generation_counter.load(Ordering::Acquire) != generation {
-            result.status = "cancelled";
-            result.skipped_files = result
-                .total_files
-                .saturating_sub(result.indexed_files + result.failed_files);
-            break;
+    if !files.is_empty() {
+        let mut processor = ProjectPreprocessor::default();
+        processor.configure(definitions, workspaces);
+        for (path, source) in options.open_headers {
+            processor.set_open_header(&path, &source);
         }
-        match index_file_with_parser(&path, &mut preprocessor, &analysis, &mut parser) {
-            IndexOutcome::Indexed => result.indexed_files += 1,
-            IndexOutcome::Skipped => result.skipped_files += 1,
-            IndexOutcome::Failed => result.failed_files += 1,
-        }
+        let batch = Batch {
+            paths: &files,
+            next: AtomicUsize::new(0),
+            analysis: &analysis,
+            counter: &generation_counter,
+            generation,
+        };
+        let workers = thread::available_parallelism()
+            .map_or(1, usize::from)
+            .div_ceil(2)
+            .min(4)
+            .min(files.len().div_ceil(128));
+        batch.run(processor, workers, &mut result);
     }
     // Do not rewrite a restored snapshot. Skip publication when files changed during indexing.
     if can_cache_snapshot
@@ -404,6 +396,80 @@ fn index_roots_with_cache(
     }
     result.duration_ms = started_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     result
+}
+
+struct Batch<'a> {
+    paths: &'a [PathBuf],
+    next: AtomicUsize,
+    analysis: &'a Arc<Mutex<AnalysisDatabase>>,
+    counter: &'a AtomicU64,
+    generation: u64,
+}
+
+impl Batch<'_> {
+    fn current(&self) -> bool {
+        self.counter.load(Ordering::Acquire) == self.generation
+    }
+
+    fn run(
+        &self,
+        processor: ProjectPreprocessor,
+        workers: usize,
+        result: &mut WorkspaceIndexResult,
+    ) {
+        // Each parser owns its preprocessor and include cache. The caller participates,
+        // so tiny refreshes and complete cache hits never create background threads.
+        thread::scope(|scope| {
+            let mut jobs = Vec::new();
+            for _ in 1..workers {
+                let local = processor.clone();
+                if let Ok(job) = thread::Builder::new()
+                    .name("lpc-index-worker".into())
+                    .spawn_scoped(scope, move || self.consume(local))
+                {
+                    jobs.push(job);
+                }
+            }
+            let first = self.consume(processor);
+            for (indexed, failed) in std::iter::once(first).chain(
+                jobs.into_iter()
+                    .map(|job| job.join().expect("index worker panicked")),
+            ) {
+                result.indexed_files += indexed;
+                result.failed_files += failed;
+            }
+        });
+        result.skipped_files = result
+            .total_files
+            .saturating_sub(result.indexed_files + result.failed_files);
+        if !self.current() {
+            result.status = "cancelled";
+        }
+    }
+
+    fn consume(&self, mut processor: ProjectPreprocessor) -> (usize, usize) {
+        let mut parser = Parser::new();
+        let mut indexed = 0;
+        let mut failed = 0;
+        if parser
+            .set_language(&tree_sitter_lpc_support::LANGUAGE.into())
+            .is_err()
+        {
+            return (0, 1);
+        }
+        while self.current() {
+            let i = self.next.fetch_add(1, Ordering::Relaxed);
+            let Some(path) = self.paths.get(i) else { break };
+            match index_file_with_parser(path, &mut processor, self.analysis, &mut parser, || {
+                self.current()
+            }) {
+                IndexOutcome::Indexed => indexed += 1,
+                IndexOutcome::Skipped => {}
+                IndexOutcome::Failed => failed += 1,
+            }
+        }
+        (indexed, failed)
+    }
 }
 
 fn configuration_fingerprint(
@@ -698,7 +764,9 @@ pub(crate) fn refresh_saved(
             continue;
         }
         if matches!(
-            index_file_with_parser(&path, &mut processor, &db, &mut parser),
+            index_file_with_parser(&path, &mut processor, &db, &mut parser, || cancel
+                .load(Ordering::Acquire)
+                == 0),
             IndexOutcome::Failed
         ) {
             return None;
@@ -717,7 +785,7 @@ fn index_file(
         .set_language(&tree_sitter_lpc_support::LANGUAGE.into())
         .is_ok()
     {
-        let _ = index_file_with_parser(path, preprocessor, analysis, &mut parser);
+        let _ = index_file_with_parser(path, preprocessor, analysis, &mut parser, || true);
     }
 }
 
@@ -726,6 +794,7 @@ fn index_file_with_parser(
     preprocessor: &mut ProjectPreprocessor,
     analysis: &Arc<Mutex<AnalysisDatabase>>,
     parser: &mut Parser,
+    current: impl Fn() -> bool,
 ) -> IndexOutcome {
     let Ok(metadata) = fs::metadata(path) else {
         return IndexOutcome::Skipped;
@@ -743,17 +812,7 @@ fn index_file_with_parser(
     let Some(uri) = source_file_uri(path) else {
         return IndexOutcome::Failed;
     };
-    let Ok(mut database) = analysis.lock() else {
-        return IndexOutcome::Failed;
-    };
-    if database
-        .document_version(&uri)
-        .is_some_and(|version| version >= 0)
-    {
-        return IndexOutcome::Indexed;
-    }
-    database.index_preprocessed_source(
-        &uri,
+    let prepared = AnalysisDatabase::prepare_indexed_source(
         &tree,
         &source,
         (
@@ -763,6 +822,13 @@ fn index_file_with_parser(
             &processed.inactive_regions,
         ),
     );
+    let Ok(mut database) = analysis.lock() else {
+        return IndexOutcome::Failed;
+    };
+    if !current() {
+        return IndexOutcome::Skipped;
+    }
+    database.publish(&uri, prepared);
     IndexOutcome::Indexed
 }
 
@@ -890,6 +956,76 @@ mod tests {
         let before = controller.generation.load(Ordering::Acquire);
         controller.cancel();
         assert_eq!(controller.generation.load(Ordering::Acquire), before + 1);
+    }
+
+    #[test]
+    fn parallel_and_serial_indexing_publish_equivalent_facts() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("lpc-batch-{unique}"));
+        fs::create_dir(&root).unwrap();
+        let header = root.join("shared.h");
+        fs::write(&header, "#define VALUE 1\n").unwrap();
+        let paths = (0..72)
+            .map(|n| {
+                let path = root.join(format!("test{n}.c"));
+                let source = format!(
+                    "#include \"shared.h\"\n#ifdef ENABLED\nint fn{n}() {{ return VALUE; }}\n#endif\n"
+                );
+                fs::write(&path, source).unwrap();
+                path
+            })
+            .collect::<Vec<_>>();
+        let mut processor = ProjectPreprocessor::default();
+        processor.configure(
+            vec![],
+            vec![WorkspacePreprocessorConfig {
+                root: root.clone(),
+                ..Default::default()
+            }],
+        );
+        processor.set_open_header(&header, "#define ENABLED 1\n#define VALUE 2\n");
+        let run = |workers| {
+            let database = Arc::new(Mutex::new(AnalysisDatabase::default()));
+            let counter = AtomicU64::new(1);
+            let mut result = WorkspaceIndexResult {
+                total_files: paths.len(),
+                status: "ready",
+                ..Default::default()
+            };
+            let batch = Batch {
+                paths: &paths,
+                next: AtomicUsize::new(0),
+                counter: &counter,
+                generation: 1,
+                analysis: &database,
+            };
+            batch.run(processor.clone(), workers, &mut result);
+            assert_eq!(result.indexed_files, paths.len());
+            assert_eq!(result.failed_files, 0);
+            let mut db = database.lock().unwrap();
+            assert_eq!(db.metrics().indexed_file_count, paths.len() as u64);
+            // Only the unsaved header defines ENABLED.
+            assert_eq!(db.workspace_symbols("fn").len(), paths.len());
+            serde_json::from_slice::<serde_json::Value>(&db.export_indexed_cache().unwrap())
+                .unwrap()
+        };
+        let serial = run(1);
+        assert_eq!(serial, run(4));
+        // A cancelled generation may finish extraction but cannot publish it.
+        let database = Arc::new(Mutex::new(AnalysisDatabase::default()));
+        let mut parser = Parser::new();
+        parser
+            .set_language(&tree_sitter_lpc_support::LANGUAGE.into())
+            .unwrap();
+        assert_eq!(
+            index_file_with_parser(&paths[0], &mut processor, &database, &mut parser, || false),
+            IndexOutcome::Skipped
+        );
+        assert_eq!(database.lock().unwrap().metrics().snapshot_build_count, 0);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
