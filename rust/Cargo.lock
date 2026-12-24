@@ -301,6 +301,7 @@ dependencies = [
  "tree-sitter",
  "tree-sitter-lpc-support",
  "url",
+ "windows-sys",
 ]
 
 [[package]]

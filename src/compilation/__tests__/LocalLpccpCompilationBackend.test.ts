@@ -1,4 +1,6 @@
 import { EventEmitter } from 'events';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import { spawn } from 'child_process';
 import * as vscode from 'vscode';
 import { LocalLpccpCompilationBackend } from '../LocalLpccpCompilationBackend';
@@ -31,6 +33,19 @@ function createSpawnProcess(exitCode: number, stdout = '', stderr = '') {
 }
 
 describe('LocalLpccpCompilationBackend', () => {
+    const cases: Array<{ exit: number; mode: 'compile-only' | 'reload-loaded'; body: { target: string } }> =
+        JSON.parse(readFileSync(resolve(__dirname, '../../../test/lpccp-contract.json'), 'utf8'));
+    test.each(cases)('preserves shared lpccp fixture $mode / $exit / $body.reason', async ({ exit, mode, body }) => {
+        (spawn as jest.Mock).mockReturnValue(createSpawnProcess(exit, JSON.stringify(body)));
+        const result = await new LocalLpccpCompilationBackend().compile({
+            workspaceRoot: 'D:/mud',
+            targetKind: 'file',
+            targetPath: body.target,
+            localConfig: { useSystemCommand: true, driverConfigPath: 'etc/config.test', compileMode: mode }
+        });
+        expect(result).toEqual(body);
+        expect(spawn).toHaveBeenCalledWith('lpccp', ['--' + mode, 'etc/config.test', body.target], { cwd: 'D:/mud' });
+    });
     afterEach(() => { (vscode.env as { language: string }).language = 'zh-cn'; });
     beforeEach(() => {
         (spawn as jest.Mock).mockReset();

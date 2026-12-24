@@ -1,0 +1,180 @@
+use super::{process::Output, *};
+use std::process::Command;
+
+fn decode(
+    action: Action,
+    code: i32,
+    stdout: &str,
+    stderr: &str,
+) -> (Result<(), &'static str>, Value) {
+    let mut result = json!({});
+    let verdict = protocol::decode(
+        action,
+        "/checks/state.c",
+        Output {
+            code,
+            stdout: stdout.as_bytes().into(),
+            stderr: stderr.as_bytes().into(),
+        },
+        &mut result,
+    );
+    (verdict, result)
+}
+
+#[test]
+fn consumes_the_editor_fixtures_with_explicit_flags() {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../../../../../../test/lpccp-contract.json")).unwrap();
+    for case in cases {
+        let action = if case["mode"] == "compile-only" {
+            Action::Compile
+        } else {
+            Action::Reload
+        };
+        assert_eq!(
+            action.flags(),
+            [format!("--{}", case["mode"].as_str().unwrap())]
+        );
+        let body = &case["body"];
+        let (status, result) = decode(
+            action,
+            case["exit"].as_i64().unwrap() as i32,
+            &body.to_string(),
+            "",
+        );
+        assert_eq!(status.is_ok(), body["ok"].as_bool().unwrap());
+        if action == Action::Compile && body["reason"] == "reload_loaded_object_failed" {
+            assert_eq!(result["compile_status"], "unverified");
+        } else if status.is_err() {
+            assert_eq!(status.unwrap_err(), body["reason"]);
+        }
+    }
+    assert_eq!(Action::Test.flags(), ["--dev-test", "--compile-only"]);
+}
+
+#[test]
+fn malformed_or_contradictory_responses_never_pass() {
+    let mut body = json!({"version":1,"kind":"file","ok":true,"target":"/checks/state.c"});
+    for code in [1, 2, 3] {
+        assert_eq!(
+            decode(Action::Compile, code, &body.to_string(), "").0,
+            Err("protocol_error")
+        );
+    }
+    for (code, stdout, stderr, reason) in [
+        (0, "", "", "empty_output"),
+        (0, "{", "", "invalid_json"),
+        (1, "", "legacy failure", "stderr_only"),
+        (
+            2,
+            "",
+            "cannot connect to pipe secret",
+            "pipe_connect_failed",
+        ),
+        (2, "", "legacy service error", "service_unavailable"),
+        (1, "", "syntax error in private path", "syntax_error"),
+    ] {
+        assert_eq!(decode(Action::Compile, code, stdout, stderr).0, Err(reason));
+    }
+    body["ok"] = json!(false);
+    assert_eq!(
+        decode(Action::Compile, 0, &body.to_string(), "").0,
+        Err("protocol_error")
+    );
+    body["target"] = json!("/another.c");
+    assert_eq!(
+        decode(Action::Compile, 1, &body.to_string(), "").0,
+        Err("protocol_error")
+    );
+}
+
+#[test]
+fn assertion_failure_beats_successful_transport_and_redacts_payloads() {
+    let mut body = json!({"version":1,"kind":"dev_test","ok":true,"target":"/checks/state.c",
+        "compile_status":"ok","test_status":"ok","result":{"ok":1,"failed":1,"secret":"private"},
+        "output":["private"],"diagnostics":[{"file":"private","line":10,"severity":"warning","message":"private"}]});
+    let (status, data) = decode(Action::Test, 0, &body.to_string(), "");
+    assert_eq!(status, Err("assertion_failed"));
+    assert!(!data.to_string().contains("private"));
+    body["test_status"] = json!("missing");
+    assert_eq!(
+        decode(Action::Test, 0, &body.to_string(), "").0,
+        Err("protocol_error")
+    );
+}
+
+#[test]
+fn denies_missing_or_project_owned_grants_and_injected_paths() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .canonicalize()
+        .unwrap();
+    for policy in [None, Some(root.join("Cargo.toml"))] {
+        let runtime = Runtime {
+            root: root.clone(),
+            policy,
+        };
+        assert!(runtime.tools().is_empty());
+        let call = Call::parse(
+            &json!({"name":"lpc_reload","arguments":{"instance":"local","file":"checks/a.c"}}),
+        )
+        .unwrap();
+        assert_eq!(
+            runtime.execute(call, &AtomicU64::new(0))["reason"],
+            "not_authorized"
+        );
+    }
+    for file in [
+        "-q",
+        "/abs.c",
+        "checks/../bad.c",
+        "checks/a;echo.c",
+        "checks/a|b.c",
+        "checks/a\n.c",
+        "checks/a.exe:ads",
+    ] {
+        assert!(!safe_name(file));
+    }
+    assert!(Call::parse(&json!({"name":"lpc_test","arguments":{"instance":"dev","file":"checks/a.c","mode":"reload-loaded"}})).is_none());
+}
+
+#[test]
+fn bounded_client_fixture() {
+    match std::env::var("LPC_TEST_CLIENT_CASE").as_deref() {
+        Ok("sleep") => std::thread::sleep(Duration::from_secs(5)),
+        Ok("large") => println!("{}", "x".repeat(300000)),
+        _ => {}
+    }
+}
+
+#[test]
+fn kills_and_reaps_on_cancel_timeout_and_limits_output() {
+    let client = |mode: &str| {
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args([
+            "--exact",
+            "mcp::runtime::tests::bounded_client_fixture",
+            "--nocapture",
+        ])
+        .env("LPC_TEST_CLIENT_CASE", mode);
+        cmd
+    };
+    let cancel = AtomicU64::new(0);
+    assert_eq!(
+        process::run(client("sleep"), Duration::from_millis(100), &cancel).err(),
+        Some("timeout")
+    );
+    assert_eq!(
+        process::run(client("large"), Duration::from_secs(5), &cancel).err(),
+        Some("output_limit")
+    );
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(80));
+            cancel.store(1, Ordering::Release);
+        });
+        assert_eq!(
+            process::run(client("sleep"), Duration::from_secs(5), &cancel).err(),
+            Some("cancelled")
+        );
+    });
+}

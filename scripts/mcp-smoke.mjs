@@ -57,7 +57,7 @@ async function verifyOverlay(query) {
 async function session(test) {
     const child = spawn(executable, ['--mcp', '--project', root], {
         cwd: temp, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'],
-        env: { ...process.env, LPC_INDEX_CACHE_ROOT: cache, LPC_MCP_CACHE_ROOT: path.join(temp, 'mcp-cache') }
+        env: { ...process.env, LPC_MCP_AUTH_FILE: '', LPC_INDEX_CACHE_ROOT: cache, LPC_MCP_CACHE_ROOT: path.join(temp, 'mcp-cache') }
     });
     const closed = once(child, 'close');
     const timer = setTimeout(() => child.kill(), 30000);
@@ -107,6 +107,11 @@ async function session(test) {
             assert.equal((await request('tools/call', { name: tool.name, arguments: { project: temp } })).error.code, -32602);
         }
         assert.equal((await request('tools/call', { name: 'unknown' })).error.code, -32602);
+        for (const name of ['lpc_compile','lpc_test','lpc_reload']) {
+            const denied = await query({ instance: 'dev', file: 'player.c' }, name);
+            assert.equal(denied.reason, 'not_authorized');
+            assert.equal(denied.state, 'not_started');
+        }
         assert.equal((await request('tools/call', call({ project: temp }))).error.code, -32602);
         await test(query, send, request, states);
         child.stdin.end();

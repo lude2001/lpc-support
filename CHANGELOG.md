@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Added opt-in local Windows MCP tools for compilation, test execution and controlled reloads. The default session remains read-only. Existing editor compilation backends are unchanged.
+- Windows 新增可分别授权的 `lpc_compile`、`lpc_test`、`lpc_reload`，区分已加载未验证、测试入口缺失、断言失败、服务不可用和协议异常。默认只启用静态查询。
 - Start the bundled server with `--mcp --project <root>` for read-only definition, reference, hover, symbol and diagnostic queries. Saved-file updates are tracked automatically. Fixed missing references to simulated efuns in both LSP and MCP.
 - 新增五项只读 MCP 工具，支持定义、引用、悬停、符号与诊断，跟踪已保存文件变化并支持可选的独立缓存。修复 LSP 和 MCP 中模拟 efun 调用点漏报。
 
