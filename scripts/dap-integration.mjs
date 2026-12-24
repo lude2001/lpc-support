@@ -92,7 +92,7 @@ const master = 'single/master.lpc';
 const heartbeat = 'data/dap-pulse';
 const pulse = () => Number(readFileSync(path.join(root,heartbeat),'utf8'));
 
-try {
+async function run() {
     cpSync(path.resolve(suite), root, { recursive: true });
     mkdirSync(path.join(root, 'checks'));
     const cfg = readFileSync(config, 'utf8')
@@ -205,6 +205,17 @@ void create(){tick();}`);
     };
     const done=()=>wait(s=>!s.testRunning);
     const bp={file,line};
+    if (process.argv.includes('--editor')) {
+        write('lpc-support.json', JSON.stringify({version:1,configHellPath:'etc/config.test'}));
+        write('checks/fault.lpc','string dev_test(){error("fixture fault");return "{}";}');
+        write('checks/中文 sample.lpc','int sample(){return 1;}');
+        const { host } = await import('./editor-host.mjs');
+        return host({ root,temp,lpccp,config,auth });
+    }
+    if (process.argv.includes('--handoff')) {
+        const { handoff } = await import('./editor-handoff.mjs');
+        return handoff({ binary, root, auth, call, line, file, lpccp, config });
+    }
     if(!process.argv.includes('--codex')){
         const fake=createServer(socket=>socket.on('error',()=>{}).resume());
         fake.listen(fakePort,'127.0.0.1');
@@ -347,6 +358,10 @@ void create(){tick();}`);
             if((i+1)%10===0)console.log('Cycles:',i+1);
         }
     }
+}
+
+try {
+    await run();
     child.stdin.end();
     await closed;
 } finally {

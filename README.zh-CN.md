@@ -147,6 +147,9 @@ LPC[FluffOS] 是面向 VS Code 的 LPC / FluffOS 语言扩展。你可以沿着 
 
 ## MCP 工具
 
+编辑器支持断点、监视、异常中断和运行中对象浏览，详见[本机附加调试](docs/editor-debug.md)。
+仅限 Windows 隔离开发服，默认关闭。
+
 使用扩展中的 `dist/bin/lpc-language-server`（Windows 加 `.exe`），传入
 `--mcp --project <项目根目录>`，无需编辑器或驱动即可查询定义、引用、悬停信息、符号和诊断。
 首次调用建立索引，后续查询会处理已收到的文件变更通知。可选用项目外的私有缓存加快重启。

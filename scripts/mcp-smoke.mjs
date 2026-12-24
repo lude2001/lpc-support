@@ -54,8 +54,8 @@ async function verifyOverlay(query) {
     }
 }
 
-async function session(test) {
-    const child = spawn(executable, ['--mcp', '--project', root], {
+async function session(test, project = root, crash = false) {
+    const child = spawn(executable, ['--mcp', '--project', project], {
         cwd: temp, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'],
         env: { ...process.env, LPC_MCP_AUTH_FILE: '', LPC_INDEX_CACHE_ROOT: cache, LPC_MCP_CACHE_ROOT: path.join(temp, 'mcp-cache') }
     });
@@ -114,6 +114,11 @@ async function session(test) {
         }
         assert.equal((await request('tools/call', call({ project: temp }))).error.code, -32602);
         await test(query, send, request, states);
+        if (crash) {
+            child.kill();
+            await closed;
+            return;
+        }
         child.stdin.end();
         assert.deepEqual(await closed, [0, null]);
         assert.equal((await lines.next()).done, true);
@@ -224,6 +229,24 @@ try {
         assert.ok(states.includes('invalidated') && states.includes('rebuilding'));
         copyFileSync(path.join(fixture, 'base.c'), path.join(root, 'base.c'));
     });
+    // Two projects deliberately use the same cache parent and the same source filename.
+    writeFileSync(path.join(outside,'base.c'),'int only_in_second_root() { return 9; }\n');
+    const symbol = query => query({query:'only_in_second_root'},'lpc_symbols');
+    await Promise.all([
+        session(async query => assert.equal((await symbol(query)).status,'not_found')),
+        session(async query => assert.equal((await symbol(query)).items.length,1),outside,true)
+    ]);
+    const store = path.join(temp,'mcp-cache');
+    for (const dir of readdirSync(store)) {
+        writeFileSync(path.join(store,dir,'analysis.json'), '{"truncated":');
+    }
+    await session(async query => {
+        const rebuilt = await symbol(query);
+        assert.equal(rebuilt.cachedFiles,0);
+        assert.equal(rebuilt.items.length,1);
+    },outside);
+    await session(async query => assert.ok((await symbol(query)).cachedFiles>0),outside);
+    await session(async query => assert.equal((await symbol(query)).status,'not_found'));
     for (let i = 0; i < 51; i++) {
         const dir = path.join(root, String(i));
         mkdirSync(dir);
@@ -233,13 +256,25 @@ try {
     const directive = { file: 'lookup.c', line: 1, column: 11 };
     let cursor;
     await session(async query => {
-        const first = await query(directive);
-        assert.equal(first.status, 'uncertain');
-        assert.equal(first.items.length, 50);
-        assert.equal(first.truncated, true);
-        cursor = first.nextCursor;
-        assert.ok(cursor);
-        const last = await query({ ...directive, cursor });
+        // A delayed filesystem event from fixture creation can invalidate a cursor.
+        // Restart only after proving that the snapshot actually advanced.
+        let first = await query(directive);
+        let last;
+        for (let attempt = 0; attempt < 5; attempt++) {
+            assert.equal(first.status, 'uncertain');
+            assert.equal(first.items.length, 50);
+            assert.equal(first.truncated, true);
+            cursor = first.nextCursor;
+            assert.ok(cursor);
+            last = await query({ ...directive, cursor });
+            if (last.reason !== 'invalid_cursor') break;
+            const next = await query(directive);
+            assert.equal(next.projectId, first.projectId);
+            assert.ok(next.snapshotVersion > first.snapshotVersion, 'Cursor rejected on the same snapshot');
+            first = next;
+        }
+        assert.equal(last.status, 'uncertain', last.reason);
+        assert.equal(last.snapshotVersion, first.snapshotVersion);
         assert.equal(last.truncated, false);
         assert.equal(new Set([...first.items, ...last.items].map(item => item.file)).size, 51);
         assert.equal((await query({ ...directive, cursor, column: 12 })).reason, 'invalid_cursor');
@@ -247,9 +282,12 @@ try {
         assert.equal(fallback.status, 'uncertain');
         assert.equal(fallback.items[0].source, 'workspace_fallback');
         writeFileSync(path.join(root, 'other.c'), 'int another() { return 0; }\n');
-        for (let i = 0; i < 100 && (await query(directive)).snapshotVersion === first.snapshotVersion; i++) {
+        let current = await query(directive);
+        for (let i = 0; i < 100 && current.snapshotVersion === first.snapshotVersion; i++) {
             await new Promise(resolve => setTimeout(resolve, 40));
+            current = await query(directive);
         }
+        assert.ok(current.snapshotVersion > first.snapshotVersion, 'No filesystem invalidation observed');
         assert.equal((await query({ ...directive, cursor })).reason, 'invalid_cursor');
     });
     await session(async query => assert.equal((await query({ ...directive, cursor })).reason, 'invalid_cursor'));

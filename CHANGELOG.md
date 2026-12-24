@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- Added Windows editor attach debugging and a paged FluffOS object browser. Validated cache contents before reuse and skipped unchanged snapshot writes.
+- 新增 Windows 编辑器附加调试、运行时对象筛选与翻页。索引缓存增加内容校验，跳过未变更快照的重复写入。
+
 - Added 13 opt-in Windows FluffOS debugger tools for MCP, including conditional breakpoints, logpoints, stepping and heartbeat-verified recovery. Run tests asynchronously with a debug session.
 - 新增 13 项 Windows 本机 FluffOS 调试工具，独立授权，支持异步测试、条件断点、日志点、调用栈、变量、只读求值、单步和心跳恢复验证。
 

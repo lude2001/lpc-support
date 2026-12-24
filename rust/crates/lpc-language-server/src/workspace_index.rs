@@ -19,7 +19,7 @@ use url::Url;
 use crate::project_preprocessor::{ProjectPreprocessor, WorkspacePreprocessorConfig};
 
 const MAX_SOURCE_BYTES: u64 = 8 * 1024 * 1024;
-const WORKSPACE_INDEX_CACHE_SCHEMA_VERSION: u32 = 3;
+const WORKSPACE_INDEX_CACHE_SCHEMA_VERSION: u32 = 4;
 const WORKSPACE_INDEX_CACHE_ROOT_ENV: &str = "LPC_INDEX_CACHE_ROOT";
 const WORKSPACE_INDEX_CACHE_VERSION_ENV: &str = "LPC_INDEX_CACHE_VERSION";
 
@@ -40,12 +40,14 @@ pub struct WorkspaceIndexResult {
 struct CachedFileStamp {
     length: u64,
     modified_nanos: u64,
+    content: u64,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WorkspaceIndexCacheManifest {
     schema_version: u32,
+    analysis_digest: u64,
     configuration_fingerprint: String,
     files: BTreeMap<String, CachedFileStamp>,
 }
@@ -336,7 +338,8 @@ fn index_roots_with_cache(
     } else {
         BTreeMap::new()
     };
-    let can_cache_snapshot = options.open_headers.is_empty();
+    let can_cache_snapshot =
+        options.open_headers.is_empty() && current_stamps.len() == all_files.len();
     let (files, cached_files) = if options.restore_cache && can_cache_snapshot {
         restore_workspace_cache(
             &all_files,
@@ -383,10 +386,14 @@ fn index_roots_with_cache(
             IndexOutcome::Failed => result.failed_files += 1,
         }
     }
+    // Do not rewrite a restored snapshot. Skip publication when files changed during indexing.
     if can_cache_snapshot
+        && cached_files != all_files.len()
+        && result.failed_files == 0
         && result.status == "ready"
         && generation_counter.load(Ordering::Acquire) == generation
         && let Some(cache_paths) = cache_paths.as_ref()
+        && current_stamps == file_stamps(&all_files)
     {
         save_workspace_cache(
             cache_paths,
@@ -403,14 +410,20 @@ fn configuration_fingerprint(
     definitions: &[(String, String)],
     workspaces: &[WorkspacePreprocessorConfig],
 ) -> String {
-    let mut definitions = definitions.to_vec();
-    definitions.sort();
+    // Search order and root confinement affect include resolution.
     let cache_version = env::var(WORKSPACE_INDEX_CACHE_VERSION_ENV)
         .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_owned());
-    let mut value = format!("server={cache_version};definitions={definitions:?}");
+    let build = env::current_exe()
+        .ok()
+        .and_then(|p| p.metadata().ok()?.modified().ok());
+    let mut value = format!("server={cache_version};build={build:?};definitions={definitions:?}");
     for workspace in workspaces {
-        let mut include_directories = workspace.include_directories.clone();
-        include_directories.sort();
+        let include_directories = &workspace.include_directories;
+        value.push_str(if workspace.restrict_to_root {
+            ";confined"
+        } else {
+            ";editor"
+        });
         let mut efuns = workspace.efun_names.clone();
         efuns.sort();
         value.push_str(&format!(
@@ -435,11 +448,48 @@ fn workspace_cache_paths(roots: &[PathBuf]) -> Option<WorkspaceIndexCachePaths> 
     })
 }
 
+fn digest(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    hasher.write(bytes);
+    hasher.finish()
+}
+
 fn file_stamps(files: &[PathBuf]) -> BTreeMap<String, CachedFileStamp> {
+    // Bound concurrent I/O even when LSP and MCP validate the same large project.
+    if files.len() < 512 {
+        return stamp_chunk(files);
+    }
+    thread::scope(|scope| {
+        let jobs = files
+            .chunks(files.len().div_ceil(4))
+            .map(|chunk| scope.spawn(move || stamp_chunk(chunk)))
+            .collect::<Vec<_>>();
+        jobs.into_iter()
+            .flat_map(|job| job.join().unwrap_or_default())
+            .collect()
+    })
+}
+
+fn stamp_chunk(files: &[PathBuf]) -> BTreeMap<String, CachedFileStamp> {
+    use std::io::Read;
+    let mut buffer = Vec::new();
     files
         .iter()
         .filter_map(|path| {
-            let metadata = fs::metadata(path).ok()?;
+            let file = fs::File::open(path).ok()?;
+            let metadata = file.metadata().ok()?;
+            if metadata.len() > MAX_SOURCE_BYTES {
+                return None;
+            }
+            buffer.clear();
+            if file
+                .take(MAX_SOURCE_BYTES + 1)
+                .read_to_end(&mut buffer)
+                .ok()? as u64
+                != metadata.len()
+            {
+                return None;
+            }
             let modified = metadata.modified().ok()?;
             let modified_nanos = modified
                 .duration_since(UNIX_EPOCH)
@@ -450,6 +500,7 @@ fn file_stamps(files: &[PathBuf]) -> BTreeMap<String, CachedFileStamp> {
                 path.to_string_lossy().into_owned(),
                 CachedFileStamp {
                     length: metadata.len(),
+                    content: digest(&buffer),
                     modified_nanos,
                 },
             ))
@@ -486,6 +537,10 @@ fn restore_workspace_cache(
     let Ok(cache_bytes) = fs::read(&cache_paths.analysis) else {
         return (all_files.to_vec(), 0);
     };
+    // A torn or mismatched pair must never import another project's semantic facts.
+    if manifest.analysis_digest != digest(&cache_bytes) {
+        return (all_files.to_vec(), 0);
+    }
     let Ok(imported_uris) = analysis
         .lock()
         .map_err(|_| ())
@@ -574,6 +629,7 @@ fn save_workspace_cache(
     };
     let manifest = WorkspaceIndexCacheManifest {
         schema_version: WORKSPACE_INDEX_CACHE_SCHEMA_VERSION,
+        analysis_digest: digest(&cache_bytes),
         configuration_fingerprint: configuration_fingerprint.to_owned(),
         files: current_stamps.clone(),
     };
@@ -581,6 +637,17 @@ fn save_workspace_cache(
         return;
     };
     if fs::create_dir_all(directory).is_err() {
+        return;
+    }
+    let Ok(lock) = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(directory.join("publish.lock"))
+    else {
+        return;
+    };
+    if lock.try_lock().is_err() {
         return;
     }
     if fs::write(&cache_paths.analysis, cache_bytes).is_ok() {
@@ -927,6 +994,27 @@ mod tests {
         );
         save_workspace_cache(&cache_paths, &fingerprint, &stamps, &initial_analysis);
 
+        let original = fs::read(&cache_paths.analysis).unwrap();
+        fs::write(&cache_paths.analysis, b"{}").unwrap();
+        let fresh = Arc::new(Mutex::new(AnalysisDatabase::default()));
+        assert_eq!(
+            restore_workspace_cache(&files, &stamps, &fingerprint, Some(&cache_paths), &fresh).1,
+            0
+        );
+        fs::write(&cache_paths.analysis, original).unwrap();
+        let mut other = workspaces.clone();
+        other[0].restrict_to_root = true;
+        assert_eq!(
+            restore_workspace_cache(
+                &files,
+                &stamps,
+                &configuration_fingerprint(&[], &other),
+                Some(&cache_paths),
+                &fresh
+            )
+            .1,
+            0
+        );
         let restored_analysis = Arc::new(Mutex::new(AnalysisDatabase::default()));
         let (unchanged, cached_files) = restore_workspace_cache(
             &files,
@@ -988,6 +1076,25 @@ mod tests {
         assert_eq!(files_to_reindex.len(), files.len());
         assert_eq!(cached_files, 0);
         fs::write(&cache_paths.manifest, manifest_bytes).unwrap();
+
+        // Editors and sync tools can preserve mtime even when the bytes changed.
+        let previous = fs::metadata(&standalone_path).unwrap().modified().unwrap();
+        let text = fs::read_to_string(&standalone_path).unwrap();
+        fs::write(&standalone_path, text.replace("return 1", "return 2")).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&standalone_path)
+            .unwrap()
+            .set_modified(previous)
+            .unwrap();
+        let updated = file_stamps(&files);
+        let key = standalone_path.to_string_lossy();
+        assert_eq!(updated[key.as_ref()].length, stamps[key.as_ref()].length);
+        assert_eq!(
+            updated[key.as_ref()].modified_nanos,
+            stamps[key.as_ref()].modified_nanos
+        );
+        assert_ne!(updated[key.as_ref()].content, stamps[key.as_ref()].content);
 
         fs::write(&standalone_path, "int standalone() { return 12; }\n").unwrap();
         let changed_source_stamps = file_stamps(&files);

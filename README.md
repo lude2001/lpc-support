@@ -139,6 +139,9 @@ If you only need language features, `compile` can be omitted. If you want runtim
 
 ## MCP tools
 
+To use breakpoints, Watch, exception filters or browse live objects, see
+[Attach an editor to FluffOS](docs/editor-debug.md). Debugging is opt-in and local to Windows.
+
 Run the bundled `dist/bin/lpc-language-server` (`.exe` on Windows) with
 `--mcp --project <root>` to query definitions, references, hover information,
 symbols and diagnostics without an editor or driver. The first call indexes

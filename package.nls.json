@@ -1,4 +1,11 @@
 {
+  "commands.lpc.objects.refresh.title": "Refresh objects",
+  "commands.lpc.objects.filter.title": "Filter objects",
+  "commands.lpc.objects.previous.title": "Previous page",
+  "commands.lpc.objects.next.title": "Next page",
+  "views.lpcObjects.name": "Loaded LPC Objects",
+  "debug.attach": "Attach to FluffOS",
+  "debug.instance": "Authorized alias from LPC_MCP_AUTH_FILE. Never enter a password here.",
   "extension.displayName": "LPC[FluffOS]",
   "extension.description": "Language support for LPC (LP MUD Creation Language)",
   "commands.lpc.startDriver.title": "Start MUD Driver",

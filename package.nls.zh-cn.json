@@ -1,4 +1,11 @@
 {
+  "commands.lpc.objects.refresh.title": "刷新对象",
+  "commands.lpc.objects.filter.title": "筛选对象",
+  "commands.lpc.objects.previous.title": "上一页",
+  "commands.lpc.objects.next.title": "下一页",
+  "views.lpcObjects.name": "已加载的 LPC 对象",
+  "debug.attach": "附加到 FluffOS",
+  "debug.instance": "LPC_MCP_AUTH_FILE 中的授权别名。请勿填写密码。",
   "extension.displayName": "LPC[FluffOS]",
   "extension.description": "LPC (LP MUD Creation Language) 语言支持",
   "commands.lpc.startDriver.title": "启动MUD驱动",

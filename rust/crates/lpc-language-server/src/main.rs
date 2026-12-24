@@ -197,7 +197,23 @@ struct InputDiagnostic {
 
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() == Some(std::ffi::OsStr::new("--mcp")) {
+    let mode = args.next();
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--dap")) {
+        anyhow::ensure!(
+            args.len() == 3,
+            "usage: --dap <project> <instance> <language>"
+        );
+        return lpc_language_server::mcp::run_editor(
+            PathBuf::from(args.next().unwrap()),
+            args.next().unwrap().to_string_lossy().into_owned(),
+            args.next()
+                .unwrap()
+                .to_string_lossy()
+                .to_lowercase()
+                .starts_with("zh"),
+        );
+    }
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--mcp")) {
         anyhow::ensure!(
             args.next().as_deref() == Some(std::ffi::OsStr::new("--project")) && args.len() == 1,
             "usage: lpc-language-server --mcp --project <directory>"

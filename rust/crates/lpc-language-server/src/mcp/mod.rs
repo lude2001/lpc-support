@@ -4,6 +4,7 @@ mod project;
 mod query;
 mod runtime;
 use runtime::debug;
+pub use runtime::debug::session::editor::run as run_editor;
 mod watch;
 
 use std::{

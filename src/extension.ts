@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { registerDebugger } from './debug/registerDebugger';
 import { ServiceRegistry } from './core/ServiceRegistry';
 import { FunctionDocPanel } from './functionDocPanel';
 import { activateLspClient } from './lsp/client/activateLspClient';
@@ -15,6 +16,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
     await registerCoreServices(registry, context);
     registerUI(registry, context);
+    registerDebugger(context);
     const lspClientManager = await activateLspClient(context);
     registerDiagnostics(registry, context, lspClientManager);
     registerCommands(registry, context, lspClientManager);

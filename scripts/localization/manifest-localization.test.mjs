@@ -42,6 +42,11 @@ function collectFields(value, location, result, visibleOnly) {
 
 const visibleFields = [['package.displayName', manifest.displayName], ['package.description', manifest.description]];
 collectFields(manifest.contributes, 'package.contributes', visibleFields, true);
+for (const [index, adapter] of manifest.contributes.debuggers.entries()) {
+    adapter.configurationSnippets.forEach((snippet, n) => {
+        visibleFields.push([`package.contributes.debuggers[${index}].configurationSnippets[${n}].label`, snippet.label]);
+    });
+}
 // Native snippet localization selects one resource path through manifest NLS.
 // This is the only technical path allowed to contain a localization reference.
 const technicalResourceFields = [
@@ -82,7 +87,13 @@ test('localization references preserve technical identities except the known sni
         if (referencePattern.test(value)) assert.ok(allowedLocations.has(location), location);
     }
     assert.equal(manifest.name, 'lpc-support');
+    assert.deepEqual(manifest.contributes.breakpoints, [{ language: 'lpc' }]);
+    const [adapter] = manifest.contributes.debuggers;
+    assert.equal(adapter.type, 'lpc');
+    assert.deepEqual(adapter.initialConfigurations, [{type:'lpc',name:'%debug.attach%',request:'attach',instance:'dev'}]);
+    assert.deepEqual(adapter.configurationSnippets[0].body, adapter.initialConfigurations[0]);
     assert.deepEqual(manifest.contributes.commands.map(command => command.command), [
+        'lpc.objects.refresh', 'lpc.objects.filter', 'lpc.objects.previous', 'lpc.objects.next',
         'lpc.startDriver', 'lpc.showVariables', 'lpc.scanFolder', 'lpc.compileFile', 'lpc.compileFolder',
         'lpc.manageCompilation', 'lpc.configureSimulatedEfuns', 'lpc.initProjectConfig',
         'lpc.showFunctionDoc', 'lpc.showAnalysisInspector', 'lpc.rebuildWorkspaceIndex',
