@@ -26,6 +26,8 @@ type HeaderCache = HashMap<PathBuf, Vec<(HeaderCacheKey, HeaderEffect)>>;
 #[derive(Debug, Clone, Default)]
 pub struct WorkspacePreprocessorConfig {
     pub root: PathBuf,
+    /// For a read-only, single-root client, confine even nested includes.
+    pub restrict_to_root: bool,
     pub include_directories: Vec<PathBuf>,
     pub global_include_file: Option<String>,
     pub efun_names: Vec<String>,
@@ -389,7 +391,18 @@ fn resolve_include(
     }
     candidates.push(workspace.root.join(include));
     candidates.push(workspace.root.join("include").join(include));
-    candidates.into_iter().find(|candidate| candidate.is_file())
+    candidates.into_iter().find_map(|candidate| {
+        let path = if workspace.restrict_to_root {
+            let path = candidate.canonicalize().ok()?;
+            if !path.starts_with(&workspace.root) {
+                return None;
+            }
+            path
+        } else {
+            candidate
+        };
+        path.is_file().then_some(path)
+    })
 }
 
 #[cfg(test)]
@@ -397,6 +410,22 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;
+
+    #[test]
+    fn restricted_preprocessor_never_follows_includes_outside_root() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .canonicalize()
+            .unwrap();
+        let workspace = WorkspacePreprocessorConfig {
+            root: root.clone(),
+            restrict_to_root: true,
+            ..Default::default()
+        };
+        let source = root.join("example.c");
+        assert!(resolve_include(Some(&source), "../Cargo.toml", false, &workspace).is_none());
+        assert!(resolve_include(Some(&source), "main.rs", false, &workspace).is_some());
+    }
 
     #[test]
     fn keeps_efun_conditions_available_without_a_workspace_folder() {

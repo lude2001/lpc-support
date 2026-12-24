@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- Added a read-only MCP stdio preview for saved LPC definitions. Start the bundled server with `--mcp --project <root>`. Restart it after saving changes.
+- 新增只读 MCP 预览，可在编辑器外查询已保存的 LPC 定义。保存源码或修改配置后需重启 MCP 进程。
+
 ## [0.60.0] - 2026-12-23
 
 ### 中英文支持

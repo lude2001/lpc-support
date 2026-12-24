@@ -196,6 +196,14 @@ struct InputDiagnostic {
 }
 
 fn main() -> Result<()> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("--mcp")) {
+        anyhow::ensure!(
+            args.next().as_deref() == Some(std::ffi::OsStr::new("--project")) && args.len() == 1,
+            "usage: lpc-language-server --mcp --project <directory>"
+        );
+        return lpc_language_server::mcp::run(PathBuf::from(args.next().unwrap()));
+    }
     let (connection, io_threads) = Connection::stdio();
     let initialize_result = json!({
         "capabilities": {

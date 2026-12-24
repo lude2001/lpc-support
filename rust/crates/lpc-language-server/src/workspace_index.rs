@@ -259,6 +259,30 @@ impl WorkspaceIndexController {
     }
 }
 
+/// A cancelled first query discards its private database. Never share a writable
+/// LSP cache or load editor overlays in the saved-file process.
+pub(crate) fn index_saved_project(
+    mut inputs: crate::workspace::IndexInputs,
+    analysis: Arc<Mutex<AnalysisDatabase>>,
+    cancelled: Arc<AtomicU64>,
+) -> WorkspaceIndexResult {
+    for workspace in &mut inputs.workspaces {
+        workspace.restrict_to_root = true;
+    }
+    index_roots(
+        inputs.roots,
+        inputs.definitions,
+        inputs.workspaces,
+        analysis,
+        cancelled,
+        0,
+        IndexOptions {
+            open_headers: vec![],
+            restore_cache: false,
+        },
+    )
+}
+
 fn index_roots(
     roots: Vec<PathBuf>,
     definitions: Vec<(String, String)>,
@@ -278,8 +302,16 @@ fn index_roots(
         };
     };
     let configuration_fingerprint = configuration_fingerprint(&definitions, &workspaces);
-    let cache_paths = workspace_cache_paths(&roots);
-    let current_stamps = file_stamps(&all_files);
+    let cache_paths = if workspaces.iter().any(|w| w.restrict_to_root) {
+        None
+    } else {
+        workspace_cache_paths(&roots)
+    };
+    let current_stamps = if cache_paths.is_some() {
+        file_stamps(&all_files)
+    } else {
+        BTreeMap::new()
+    };
     let can_cache_snapshot = options.open_headers.is_empty();
     let (files, cached_files) = if options.restore_cache && can_cache_snapshot {
         restore_workspace_cache(
@@ -597,7 +629,7 @@ fn index_file_with_parser(
     IndexOutcome::Indexed
 }
 
-fn source_file_uri(path: &Path) -> Option<String> {
+pub(crate) fn source_file_uri(path: &Path) -> Option<String> {
     let uri = Url::from_file_path(path).ok()?.to_string();
     Some(uri.replace('~', "%7E"))
 }

@@ -6,6 +6,17 @@ import path from 'node:path';
 const position = (line, column) => ({ line: line - 1, character: column - 1 });
 const range = (line, start, end) => ({ start: position(line, start), end: position(line, end) });
 
+// Shared human-checked targets, independent of either wire format.
+export const definitionCases = [
+    [6, 26, ['base.c', 2, 5, 22]],
+    [6, 44, ['rules.h', 1, 9, 19]],
+    [6, 59, ['simul_efun.c', 1, 5, 15]],
+    [8, 23, ['player.c', 4, 5, 13]],
+    // The dynamic name resolves to the parameter only.
+    [10, 33, ['player.c', 9, 38, 44]],
+    [3, 1, null]
+];
+
 export async function verifyQueryBaseline(connection) {
     const root = path.resolve(import.meta.dirname, '../test/ai-query');
     const uri = file => pathToFileURL(path.join(root, file)).href.replaceAll('~', '%7E');
@@ -26,16 +37,8 @@ export async function verifyQueryBaseline(connection) {
     const declaration = location('base.c', 2, 5, 22);
     const call = location('player.c', 6, 24, 41);
     const blank = at(3, 1);
-    for (const [point, expected] of [
-        [inherited, declaration],
-        [at(6, 44), location('rules.h', 1, 9, 19)],
-        [at(6, 59), location('simul_efun.c', 1, 5, 15)],
-        [at(8, 23), location('player.c', 4, 5, 13)],
-        // The dynamic name resolves to the parameter only.
-        [at(10, 33), location('player.c', 9, 38, 44)],
-        [blank, null]
-    ]) {
-        assert.deepEqual(await request('textDocument/definition', point), expected ? [expected] : []);
+    for (const [line, column, expected] of definitionCases) {
+        assert.deepEqual(await request('textDocument/definition', at(line, column)), expected ? [location(...expected)] : []);
     }
 
     const references = (point, includeDeclaration) =>
