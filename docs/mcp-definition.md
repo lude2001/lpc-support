@@ -110,7 +110,8 @@ Save to disk and retry if the filesystem has not delivered its event yet.
 Configuration changes and lost events trigger a full rebuild. Restart if the watcher fails.
 It reads analysis settings from `lpc-support.json` and its project-relative `configHellPath`
 (default `config.hell`). The root cannot be overridden by a tool call.
-There are no write, compile, reload or shell tools. Remove the stdio entry to disable MCP.
+No runtime operations are enabled by default. See [local runtime grants](mcp-runtime.md)
+for the separate Windows integration. Remove the stdio entry to disable MCP.
 
 首次有效查询建立独立内存索引，不读取未保存缓冲区，也不共用 LSP 可写缓存。
 收到文件通知后，下次查询更新变更文件及其依赖方，递增快照版本并废弃旧游标。

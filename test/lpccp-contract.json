@@ -1,0 +1,79 @@
+[
+  {
+    "exit": 0,
+    "mode": "compile-only",
+    "body": {
+      "version": 1,
+      "kind": "file",
+      "target": "/checks/state.c",
+      "ok": true,
+      "phase": "",
+      "reason": "",
+      "diagnostics": [],
+      "runtime_errors": []
+    }
+  },
+  {
+    "exit": 1,
+    "mode": "compile-only",
+    "body": {
+      "version": 1,
+      "kind": "file",
+      "target": "/checks/state.c",
+      "ok": false,
+      "phase": "compile",
+      "reason": "syntax_error",
+      "diagnostics": [
+        {
+          "severity": "error",
+          "file": "/checks/state.c",
+          "line": 2,
+          "message": "syntax error"
+        }
+      ],
+      "runtime_errors": []
+    }
+  },
+  {
+    "exit": 1,
+    "mode": "compile-only",
+    "body": {
+      "version": 1,
+      "kind": "file",
+      "target": "/checks/state.c",
+      "ok": false,
+      "phase": "compile",
+      "reason": "reload_loaded_object_failed",
+      "diagnostics": [],
+      "runtime_errors": []
+    }
+  },
+  {
+    "exit": 1,
+    "mode": "reload-loaded",
+    "body": {
+      "version": 1,
+      "kind": "file",
+      "target": "/checks/state.c",
+      "ok": false,
+      "phase": "reload",
+      "reason": "reload_loaded_object_failed",
+      "diagnostics": [],
+      "runtime_errors": []
+    }
+  },
+  {
+    "exit": 2,
+    "mode": "compile-only",
+    "body": {
+      "version": 1,
+      "kind": "file",
+      "target": "/checks/state.c",
+      "ok": false,
+      "phase": "connect",
+      "reason": "pipe_connect_failed",
+      "diagnostics": [],
+      "runtime_errors": []
+    }
+  }
+]

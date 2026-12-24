@@ -1,0 +1,367 @@
+mod process;
+mod protocol;
+#[cfg(test)]
+mod tests;
+#[cfg(windows)]
+mod windows;
+
+use super::project::relative_path;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{Duration, Instant},
+};
+
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Action {
+    Compile,
+    Test,
+    Reload,
+}
+
+impl Action {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Compile => "lpc_compile",
+            Self::Test => "lpc_test",
+            Self::Reload => "lpc_reload",
+        }
+    }
+
+    fn flags(self) -> &'static [&'static str] {
+        match self {
+            Self::Compile => &["--compile-only"],
+            Self::Test => &["--dev-test", "--compile-only"],
+            Self::Reload => &["--reload-loaded"],
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Arguments {
+    instance: String,
+    file: String,
+}
+
+pub(super) struct Call {
+    action: Action,
+    args: Arguments,
+}
+
+impl Call {
+    pub fn parse(params: &Value) -> Option<Self> {
+        let action = [Action::Compile, Action::Test, Action::Reload]
+            .into_iter()
+            .find(|a| params["name"] == a.name())?;
+        let args: Arguments = serde_json::from_value(params["arguments"].clone()).ok()?;
+        if !alias(&args.instance) || args.file.is_empty() || args.file.len() > 1024 {
+            return None;
+        }
+        Some(Self { action, args })
+    }
+}
+
+fn alias(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Grant {
+    project: PathBuf,
+    lpccp: PathBuf,
+    config: PathBuf,
+    driver: PathBuf,
+    pid: u32,
+    started: String,
+    directories: Vec<String>,
+    allow: Vec<Action>,
+    timeout_ms: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Policy {
+    instances: BTreeMap<String, Grant>,
+}
+
+#[derive(Clone)]
+pub(super) struct Runtime {
+    root: PathBuf,
+    policy: Option<PathBuf>,
+}
+
+fn outside(root: &Path, path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let path = path.canonicalize().ok()?;
+    (path.is_file() && !path.starts_with(root)).then_some(path)
+}
+
+fn safe_name(path: &str) -> bool {
+    !path.is_empty()
+        && !path.contains(['\\', ':', '#', '"', '*', '?', '<', '>', '|'])
+        && path
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ' '))
+        && path.split('/').all(|part| {
+            !part.is_empty() && !part.starts_with(['-', '.']) && !part.ends_with([' ', '.'])
+        })
+}
+
+impl Grant {
+    fn matches(&self, root: &Path) -> bool {
+        self.project.is_absolute() && self.project.canonicalize().is_ok_and(|p| p == root)
+    }
+
+    fn prepare(&self, root: &Path, call: &Call) -> Result<Launch, &'static str> {
+        if !self.matches(root) || !self.allow.contains(&call.action) {
+            return Err("not_authorized");
+        }
+        let file = &call.args.file;
+        if !safe_name(file) || !(file.ends_with(".c") || file.ends_with(".lpc")) {
+            return Err("invalid_target");
+        }
+        let path = relative_path(root, file)?;
+        if path != root.join(file)
+            || !self.directories.iter().any(|d| {
+                safe_name(d) && Path::new(file).starts_with(d) && Path::new(file) != Path::new(d)
+            })
+        {
+            return Err("outside_allowed_directory");
+        }
+        // FluffOS may select the other suffix during object lookup.
+        if path
+            .with_extension(if file.ends_with(".c") { "lpc" } else { "c" })
+            .exists()
+        {
+            return Err("ambiguous_target");
+        }
+        let executable = outside(root, &self.lpccp)
+            .filter(|p| p.file_name().is_some_and(|s| s == "lpccp.exe"))
+            .ok_or("invalid_lpccp")?;
+        let driver = outside(root, &self.driver).ok_or("invalid_driver")?;
+        if !self.config.is_absolute() {
+            return Err("invalid_config");
+        }
+        let config = self.config.canonicalize().map_err(|_| "invalid_config")?;
+        if !config.is_file() {
+            return Err("invalid_config");
+        }
+        let text = fs::read_to_string(&config).map_err(|_| "invalid_config")?;
+        let roots = text
+            .lines()
+            .filter_map(|line| line.split('#').next()?.split_once(':'))
+            .filter(|(key, _)| key.trim().eq_ignore_ascii_case("mudlib directory"))
+            .map(|(_, dir)| PathBuf::from(dir.trim()))
+            .collect::<Vec<_>>();
+        let [mudlib] = roots.as_slice() else {
+            return Err("invalid_config");
+        };
+        if !mudlib.is_absolute() || mudlib.canonicalize().ok().as_deref() != Some(root) {
+            return Err("project_mismatch");
+        }
+        let timeout = self.timeout_ms.unwrap_or(15000);
+        if !(100..=120000).contains(&timeout) {
+            return Err("invalid_timeout");
+        }
+        let started = self
+            .started
+            .parse::<u64>()
+            .map_err(|_| "invalid_identity")?;
+        if self.pid == 0 || started == 0 {
+            return Err("invalid_identity");
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if config
+                .metadata()
+                .map_err(|_| "invalid_config")?
+                .last_write_time()
+                > started
+            {
+                return Err("config_changed_since_start");
+            }
+        }
+        let config = config.to_str().ok_or("invalid_config")?;
+        let normalized = config
+            .strip_prefix(r"\\?\")
+            .unwrap_or(config)
+            .replace('\\', "/")
+            .to_ascii_lowercase();
+        if !normalized.is_ascii() || normalized.starts_with("//") {
+            return Err("invalid_config");
+        }
+        let id = service_id(&normalized);
+        Ok(Launch {
+            executable,
+            driver,
+            pid: self.pid,
+            started,
+            id,
+            timeout: Duration::from_millis(timeout),
+        })
+    }
+}
+
+// Same config-path identifier as FluffOS compile_service_protocol.h.
+fn service_id(path: &str) -> String {
+    let id = path.bytes().fold(14695981039346656037u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(1099511628211)
+    });
+    format!("{id:016x}")
+}
+
+struct Launch {
+    executable: PathBuf,
+    driver: PathBuf,
+    pid: u32,
+    started: u64,
+    id: String,
+    timeout: Duration,
+}
+
+impl Launch {
+    #[cfg(windows)]
+    fn check(&self) -> Result<(), &'static str> {
+        windows::check(self)
+    }
+    #[cfg(not(windows))]
+    fn check(&self) -> Result<(), &'static str> {
+        let _ = (&self.driver, self.pid, self.started);
+        Err("unsupported_platform")
+    }
+}
+
+impl Runtime {
+    pub fn new(root: PathBuf) -> Self {
+        let policy = std::env::var_os("LPC_MCP_AUTH_FILE").map(PathBuf::from);
+        Self { root, policy }
+    }
+
+    fn read(&self) -> Option<Policy> {
+        let path = outside(&self.root, self.policy.as_ref()?)?;
+        if path.metadata().ok()?.len() > 65536 {
+            return None;
+        }
+        let text = fs::read_to_string(path).ok()?;
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
+    }
+
+    pub fn tools(&self) -> Vec<Value> {
+        let Some(policy) = self.read() else {
+            return vec![];
+        };
+        if !cfg!(windows) {
+            return vec![];
+        }
+        let mut tools = vec![];
+        for (action, description) in [
+            (
+                Action::Compile,
+                "Compile a saved, unloaded file on a local development driver. May run initialization. Loaded files are unverified.",
+            ),
+            (
+                Action::Test,
+                "Run dev_test on the live object without reloading. The object may predate saved edits.",
+            ),
+            (
+                Action::Reload,
+                "Destruct and load a development object. State can be lost. Check behavior separately.",
+            ),
+        ] {
+            let aliases = policy
+                .instances
+                .iter()
+                .filter(|(name, g)| {
+                    alias(name) && g.matches(&self.root) && g.allow.contains(&action)
+                })
+                .map(|(name, _)| name)
+                .collect::<Vec<_>>();
+            if aliases.is_empty() {
+                continue;
+            }
+            tools.push(json!({"name":action.name(),"description":description,
+                "annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false},
+                "inputSchema":{"type":"object","required":["instance","file"],"additionalProperties":false,
+                    "properties":{"instance":{"type":"string","enum":aliases},"file":{"type":"string","minLength":1,"maxLength":1024}}}}));
+        }
+        tools
+    }
+
+    pub fn execute(&self, call: Call, cancel: &AtomicU64) -> Value {
+        let start = Instant::now();
+        let mut result = json!({"ok":false,"operation":call.action.name(),"instance":call.args.instance,
+            "target":null,"phase":"authorize","reason":"","exit_code":null,
+            "compile_status":"unknown","test_status":"not_run","diagnostics":[],"runtime_errors":[],
+            "state":"not_started","affected":[]});
+        if safe_name(&call.args.file) {
+            result["target"] = json!(call.args.file);
+        }
+        if let Err(reason) = self.invoke(&call, cancel, &mut result) {
+            result["ok"] = json!(false);
+            result["reason"] = json!(reason);
+        }
+        result["elapsed_ms"] = json!(start.elapsed().as_millis());
+        result["status"] = json!(if result["ok"] == true { "ok" } else { "error" });
+        if result["state"] == "unknown" {
+            result["verification"] = json!("check_state_before_retry");
+        }
+        result
+    }
+
+    fn invoke(
+        &self,
+        call: &Call,
+        cancel: &AtomicU64,
+        result: &mut Value,
+    ) -> Result<(), &'static str> {
+        let policy = self.read().ok_or("not_authorized")?;
+        let grant = policy
+            .instances
+            .get(&call.args.instance)
+            .ok_or("not_authorized")?;
+        let launch = grant.prepare(&self.root, call)?;
+        result["phase"] = json!("connect");
+        launch.check()?;
+        if cancel.load(Ordering::Acquire) != 0 {
+            return Err("cancelled");
+        }
+        let target = format!("/{}", call.args.file);
+        let mut cmd = std::process::Command::new(&launch.executable);
+        cmd.current_dir(launch.executable.parent().ok_or("invalid_lpccp")?)
+            .args(call.action.flags())
+            .args(["--id", &launch.id, &target]);
+        result["phase"] = json!("execute");
+        result["state"] = json!("unknown");
+        if call.action == Action::Reload {
+            result["affected"] = json!([call.args.file]);
+            result["verification"] = json!("behavior_check_required");
+        }
+        let output = process::run(cmd, launch.timeout, cancel).inspect_err(|_| {
+            result["instance_verified"] = json!(launch.check().is_ok());
+        })?;
+        result["exit_code"] = json!(output.code);
+        let decoded = protocol::decode(call.action, &target, output, result);
+        // Recheck even on a failed reload. Never replay an ambiguous request.
+        if launch.check().is_err() {
+            result["phase"] = json!("verify");
+            result["state"] = json!("unknown");
+            return Err("identity_lost");
+        }
+        result["instance_verified"] = json!(true);
+        decoded
+    }
+}

@@ -137,7 +137,7 @@ The minimum configuration only needs:
 
 If you only need language features, `compile` can be omitted. If you want runtime-returning functions to participate in object-method completion and definition, add `instanceResolutionFunctions`.
 
-## Read-only MCP tools
+## MCP tools
 
 Run the bundled `dist/bin/lpc-language-server` (`.exe` on Windows) with
 `--mcp --project <root>` to query definitions, references, hover information,
@@ -145,6 +145,10 @@ symbols and diagnostics without an editor or driver. The first call indexes
 saved files. File notifications refresh the next query. An optional private
 cache outside the project speeds up subsequent launches.
 See the [stdio setup and tool contract](docs/mcp-definition.md).
+
+On Windows, [optional development tools](docs/mcp-runtime.md) can compile,
+test and reload individual files on a local FluffOS test instance. Each operation
+requires a separate grant outside the project. Reloading can destroy live state.
 
 ## Project Configuration
 

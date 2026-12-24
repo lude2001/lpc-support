@@ -2,6 +2,7 @@
 //! analysis worker builds or queries the saved-file snapshot.
 mod project;
 mod query;
+mod runtime;
 mod watch;
 
 use std::{
@@ -38,35 +39,46 @@ fn response(id: &Value, result: Value) -> io::Result<()> {
     write(json!({"jsonrpc":"2.0","id":id,"result":result}))
 }
 
+enum Operation {
+    Static(Query),
+    Runtime(runtime::Call),
+}
+
 struct Job {
     id: Value,
-    args: Query,
+    args: Operation,
     cancel: Arc<AtomicU64>,
     progress: Option<Value>,
 }
 
 type Pending = Arc<Mutex<HashMap<String, Arc<AtomicU64>>>>;
 
-fn worker(mut project: Project, jobs: mpsc::Receiver<Job>, pending: Pending) {
+fn worker(root: PathBuf, runtime: runtime::Runtime, jobs: mpsc::Receiver<Job>, pending: Pending) {
+    let mut project = Project::new(root);
     for job in jobs {
         if job.cancel.load(Ordering::Acquire) != 0 {
             continue;
         }
-        let result = project.execute(job.args, Arc::clone(&job.cancel), |step, state| {
-            if let Some(token) = &job.progress
-                && job.cancel.load(Ordering::Acquire) == 0
-            {
-                let _ = write(json!({"jsonrpc":"2.0","method":"notifications/progress",
+        let result = match job.args {
+            Operation::Runtime(call) => Ok(runtime.execute(call, &job.cancel)),
+            Operation::Static(query) => {
+                project.execute(query, Arc::clone(&job.cancel), |step, state| {
+                    if let Some(token) = &job.progress
+                        && job.cancel.load(Ordering::Acquire) == 0
+                    {
+                        let _ = write(json!({"jsonrpc":"2.0","method":"notifications/progress",
                     "params":{"progressToken":token,"progress":step,"total":3,"message":state}}));
+                    }
+                })
             }
-        });
+        };
         let mut active = pending.lock().unwrap();
         if job.cancel.load(Ordering::Acquire) != 0 {
             continue;
         }
         active.remove(&job.id.to_string());
         drop(active);
-        let failed = result.is_err();
+        let failed = result.as_ref().map_or(true, |value| value["ok"] == false);
         let data = result.unwrap_or_else(|reason| json!({"status":"error","reason":reason}));
         let reply = json!({"content":[{"type":"text","text":data.to_string()}],
             "structuredContent":data,"isError":failed});
@@ -85,6 +97,7 @@ enum Phase {
 
 struct Session {
     phase: Phase,
+    runtime: runtime::Runtime,
     pending: Pending,
     queue: mpsc::SyncSender<Job>,
 }
@@ -151,11 +164,16 @@ impl Session {
             "initialize" => error(id, -32600, "Already initialized"),
             _ if self.phase != Phase::Ready => error(id, -32002, "Server not initialized"),
             "tools/list" if params.get("cursor").is_none() => {
-                response(id, json!({"tools":tools()}))
+                let mut available = tools();
+                available.extend(self.runtime.tools());
+                response(id, json!({"tools":available}))
             }
             "tools/list" => error(id, -32602, "Invalid cursor"),
             "tools/call" => {
-                let Some(args) = Query::parse(params) else {
+                let Some(args) = Query::parse(params)
+                    .map(Operation::Static)
+                    .or_else(|| runtime::Call::parse(params).map(Operation::Runtime))
+                else {
                     return error(id, -32602, "Unknown tool or invalid arguments");
                 };
                 let mut active = self.pending.lock().unwrap();
@@ -197,15 +215,17 @@ pub fn run(root: PathBuf) -> Result<()> {
         "Invalid project root"
     );
     let pending = Pending::default();
+    let runtime = runtime::Runtime::new(root.clone());
     let (queue, jobs) = mpsc::sync_channel(32);
     let mut session = Session {
         phase: Phase::New,
+        runtime: runtime.clone(),
         pending: Arc::clone(&pending),
         queue,
     };
     let worker = thread::Builder::new()
         .name("mcp-analysis".into())
-        .spawn(move || worker(Project::new(root), jobs, pending))?;
+        .spawn(move || worker(root, runtime, jobs, pending))?;
     let mut input = io::stdin().lock();
     let mut frame = Vec::new();
     loop {
