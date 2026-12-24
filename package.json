@@ -649,7 +649,7 @@
     "benchmark:mcp": "node scripts/mcp-benchmark.mjs",
     "benchmark:dual": "node scripts/dual-benchmark.mjs",
     "test:rust-localization": "node scripts/localization/rust-localization-smoke.mjs",
-    "test:ci-tools": "node --test scripts/tests/diagnostics-inbox.test.mjs scripts/tests/check-release.test.mjs",
+    "test:ci-tools": "node --test scripts/tests/diagnostics-inbox.test.mjs scripts/tests/check-release.test.mjs scripts/tests/release-memory.test.mjs",
     "probe:lsp": "node scripts/lsp-probe.mjs",
     "audit:efun-arity": "node scripts/audit-efun-arity.mjs",
     "audit:efun-arity:strict": "node scripts/audit-efun-arity.mjs --strict",
