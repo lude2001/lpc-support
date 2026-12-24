@@ -4,8 +4,8 @@
 
 ## [Unreleased]
 
-- Added a read-only MCP stdio preview for saved LPC definitions. Start the bundled server with `--mcp --project <root>`. Restart it after saving changes.
-- 新增只读 MCP 预览，可在编辑器外查询已保存的 LPC 定义。保存源码或修改配置后需重启 MCP 进程。
+- Start the bundled server with `--mcp --project <root>` for read-only definition, reference, hover, symbol and diagnostic queries. Saved-file updates are tracked automatically. Fixed missing references to simulated efuns in both LSP and MCP.
+- 新增五项只读 MCP 工具，支持定义、引用、悬停、符号与诊断，跟踪已保存文件变化并支持可选的独立缓存。修复 LSP 和 MCP 中模拟 efun 调用点漏报。
 
 ## [0.60.0] - 2026-12-23
 

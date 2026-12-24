@@ -33,6 +33,7 @@ struct ResolvedConfigSnapshot {
     simulated_efun_file: Option<String>,
 }
 
+#[derive(Clone)]
 pub struct IndexInputs {
     pub roots: Vec<PathBuf>,
     pub definitions: Vec<(String, String)>,

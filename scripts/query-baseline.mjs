@@ -48,6 +48,7 @@ export async function verifyQueryBaseline(connection) {
     assert.deepEqual(all.sort((a, b) => a.uri.localeCompare(b.uri)), [declaration, call]);
     assert.deepEqual(await references(inherited, false), [call]);
     assert.deepEqual(await references(blank, true), []);
+    assert.deepEqual(await references(at(6, 59), false), [location('player.c', 6, 56, 66)]);
     assert.deepEqual(await request('textDocument/hover', inherited), {
         contents: { kind: 'markdown', value: '```lpc\nint recovery_deadline(int now)\n```\n\n恢复期限。' },
         range: call.range

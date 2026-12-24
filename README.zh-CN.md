@@ -145,11 +145,12 @@ LPC[FluffOS] 是面向 VS Code 的 LPC / FluffOS 语言扩展。你可以沿着 
 
 如果你只使用语言能力，不需要编译管理，可以暂时不配置 `compile`。如果你希望某些运行时函数的返回对象参与对象方法补全和跳转，可以再补充 `instanceResolutionFunctions`。
 
-## MCP 定义查询预览
+## MCP 只读工具
 
 使用扩展中的 `dist/bin/lpc-language-server`（Windows 加 `.exe`），传入
-`--mcp --project <项目根目录>`，无需编辑器或驱动即可查询已保存的定义。
-首次调用建立索引，保存修改后需重启该进程。详见[接入说明和工具契约](docs/mcp-definition.md)。
+`--mcp --project <项目根目录>`，无需编辑器或驱动即可查询定义、引用、悬停信息、符号和诊断。
+首次调用建立索引，后续查询会处理已收到的文件变更通知。可选用项目外的私有缓存加快重启。
+详见[接入说明和工具契约](docs/mcp-definition.md)。
 
 ## 项目配置
 

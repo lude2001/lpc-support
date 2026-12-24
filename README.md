@@ -137,11 +137,13 @@ The minimum configuration only needs:
 
 If you only need language features, `compile` can be omitted. If you want runtime-returning functions to participate in object-method completion and definition, add `instanceResolutionFunctions`.
 
-## MCP definition preview
+## Read-only MCP tools
 
 Run the bundled `dist/bin/lpc-language-server` (`.exe` on Windows) with
-`--mcp --project <root>` to query saved definitions without an editor or driver.
-The first call indexes the project. Restart the process after saving changes.
+`--mcp --project <root>` to query definitions, references, hover information,
+symbols and diagnostics without an editor or driver. The first call indexes
+saved files. File notifications refresh the next query. An optional private
+cache outside the project speeds up subsequent launches.
 See the [stdio setup and tool contract](docs/mcp-definition.md).
 
 ## Project Configuration

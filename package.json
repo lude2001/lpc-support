@@ -579,6 +579,7 @@
     "test:performance": "jest --runInBand src/functionDocs/__tests__/FunctionDocumentationPerformance.test.ts",
     "test:rust-smoke": "node scripts/rust-lsp-smoke.mjs",
     "test:mcp-smoke": "node scripts/mcp-smoke.mjs",
+    "benchmark:mcp": "node scripts/mcp-benchmark.mjs",
     "test:rust-localization": "node scripts/localization/rust-localization-smoke.mjs",
     "test:ci-tools": "node --test scripts/tests/diagnostics-inbox.test.mjs",
     "probe:lsp": "node scripts/lsp-probe.mjs",

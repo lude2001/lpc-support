@@ -1,31 +1,25 @@
+use super::{
+    query::{Query, Results},
+    watch::Monitor,
+};
+use crate::{
+    efun_docs,
+    workspace::{IndexInputs, WorkspaceConfigSnapshot, configure_workspace},
+    workspace_index::{index_saved_project, is_lpc_source, refresh_saved},
+};
+use lpc_analysis::AnalysisDatabase;
+use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     fs,
     hash::{BuildHasher, RandomState},
     path::{Component, Path, PathBuf},
-    sync::{Arc, Mutex, atomic::AtomicU64},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
-
-use lpc_analysis::{AnalysisDatabase, DefinitionOrigin, Position};
-use serde::Deserialize;
-use serde_json::{Value, json};
-use url::Url;
-
-use crate::{
-    efun_docs,
-    workspace::{WorkspaceConfigSnapshot, WorkspaceQueries, configure_workspace},
-    workspace_index::{index_saved_project, source_file_uri},
-};
-
 type Failure = &'static str;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Definition {
-    file: String,
-    line: u32,
-    column: u32,
-    cursor: Option<String>,
-}
 
 fn validate_path(file: &str) -> Result<(), Failure> {
     if file.is_empty()
@@ -40,7 +34,7 @@ fn validate_path(file: &str) -> Result<(), Failure> {
     Ok(())
 }
 
-fn relative_path(root: &Path, file: &str) -> Result<PathBuf, Failure> {
+pub(super) fn relative_path(root: &Path, file: &str) -> Result<PathBuf, Failure> {
     validate_path(file)?;
     let path = root.join(file).canonicalize().map_err(|_| "invalid_path")?;
     if !path.starts_with(root) || !path.is_file() {
@@ -51,7 +45,7 @@ fn relative_path(root: &Path, file: &str) -> Result<PathBuf, Failure> {
 
 // Only authored analysis settings are accepted. Never use compile settings,
 // persisted resolved facts, or a project-supplied root.
-fn config(root: &Path) -> Result<WorkspaceConfigSnapshot, Failure> {
+fn config(root: &Path) -> Result<(WorkspaceConfigSnapshot, PathBuf), Failure> {
     let mut settings = json!({});
     let mut driver = "config.hell".to_owned();
     if root.join("lpc-support.json").symlink_metadata().is_ok() {
@@ -101,14 +95,25 @@ fn config(root: &Path) -> Result<WorkspaceConfigSnapshot, Failure> {
             }
         }
     }
-    serde_json::from_value(settings).map_err(|_| "invalid_config")
+    Ok((
+        serde_json::from_value(settings).map_err(|_| "invalid_config")?,
+        root.join(driver),
+    ))
 }
 
 pub(super) struct Project {
     root: PathBuf,
     id: String,
     keys: RandomState,
+    version: u64,
+    invalidations: u64,
+    cached_files: usize,
+    skipped_files: usize,
+    monitor: Option<Monitor>,
+    driver: PathBuf,
+    inputs: Option<IndexInputs>,
     database: Option<AnalysisDatabase>,
+    results: HashMap<Query, Results>,
 }
 
 impl Project {
@@ -119,111 +124,196 @@ impl Project {
             root,
             id,
             keys,
+            version: 0,
+            invalidations: 0,
+            cached_files: 0,
+            skipped_files: 0,
+            monitor: None,
+            driver: PathBuf::new(),
+            inputs: None,
             database: None,
+            results: HashMap::new(),
         }
     }
 
-    fn build(&self, cancel: Arc<AtomicU64>) -> Result<AnalysisDatabase, Failure> {
-        let settings = config(&self.root)?;
+    // Explicit local opt-in. A busy cache falls back to memory only.
+    fn cache(&self) -> Option<(PathBuf, fs::File)> {
+        use std::hash::{Hash, Hasher};
+        let mut key = std::hash::DefaultHasher::new();
+        self.root.hash(&mut key);
+        std::env::current_exe()
+            .ok()?
+            .metadata()
+            .ok()?
+            .modified()
+            .ok()?
+            .hash(&mut key);
+        let dir = PathBuf::from(std::env::var_os("LPC_MCP_CACHE_ROOT")?);
+        if !dir.is_absolute() {
+            return None;
+        }
+        let dir = dir.join(format!("mcp-{:016x}", key.finish()));
+        fs::create_dir_all(&dir).ok()?;
+        let dir = dir.canonicalize().ok()?;
+        if dir.starts_with(&self.root) {
+            return None;
+        }
+        let lock = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(dir.join("lock"))
+            .ok()?;
+        lock.try_lock().ok()?;
+        Some((dir, lock))
+    }
+
+    fn build(&mut self, cancel: Arc<AtomicU64>) -> Result<(), Failure> {
+        let (settings, driver) = config(&self.root)?;
         let efuns = efun_docs::load_from_environment().unwrap_or_default();
         let names = efuns.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
-        let mut database = AnalysisDatabase::default();
-        database.set_external_functions(efuns);
-        let inputs = configure_workspace(
-            &mut database,
+        let mut db = AnalysisDatabase::default();
+        db.set_external_functions(efuns);
+        let mut inputs = configure_workspace(
+            &mut db,
             &[self.root.to_str().ok_or("invalid_path")?.to_owned()],
             &[settings],
             &names,
         );
-        let analysis = Arc::new(Mutex::new(database));
-        let result = index_saved_project(inputs, Arc::clone(&analysis), cancel);
+        inputs.workspaces[0].restrict_to_root = true;
+        let analysis = Arc::new(Mutex::new(db));
+        let cache = self.cache();
+        let result = index_saved_project(
+            inputs.clone(),
+            analysis.clone(),
+            cancel,
+            cache.as_ref().map(|v| v.0.clone()),
+        );
         if result.status != "ready" {
             return Err("index_not_ready");
         }
         if result.failed_files != 0 {
             return Err("index_failed");
         }
-        Arc::into_inner(analysis)
-            .ok_or("index_failed")?
-            .into_inner()
-            .map_err(|_| "index_failed")
+        self.database = Some(
+            Arc::into_inner(analysis)
+                .ok_or("index_failed")?
+                .into_inner()
+                .map_err(|_| "index_failed")?,
+        );
+        self.cached_files = result.cached_files;
+        self.skipped_files = result.skipped_files;
+        self.inputs = Some(inputs);
+        self.driver = driver;
+        self.version += 1;
+        Ok(())
     }
 
-    pub fn definition(
+    fn sync(
         &mut self,
-        args: Definition,
         cancel: Arc<AtomicU64>,
-    ) -> Result<Value, Failure> {
-        let path = relative_path(&self.root, &args.file)?;
-        let uri = source_file_uri(&path).ok_or("invalid_path")?;
-        let position = Position {
-            line: args.line.checked_sub(1).ok_or("invalid_position")?,
-            character: args.column.checked_sub(1).ok_or("invalid_position")?,
-        };
-        if self.database.is_none() {
-            self.database = Some(self.build(cancel)?);
+        progress: &impl Fn(u8, &str),
+    ) -> Result<(), Failure> {
+        if self.monitor.is_none() {
+            self.monitor = Some(Monitor::start(&self.root).map_err(|_| "watch_failed")?);
         }
-        let db = self.database.as_mut().ok_or("index_not_ready")?;
-        if db.document_version(&uri).is_none() {
-            return Err("file_not_indexed");
+        let mut batch = self.monitor.as_ref().unwrap().take();
+        if self.database.is_some() {
+            let inputs = self.inputs.as_ref().unwrap();
+            let config_path = self.root.join("lpc-support.json");
+            batch.paths.retain(|path| {
+                if path == &config_path
+                    || path == &self.driver
+                    || path.is_dir()
+                    || (!path.exists() && path.extension().is_none())
+                    || (inputs.workspaces[0].global_include_file.is_some()
+                        && path.extension().is_some_and(|v| v == "h"))
+                {
+                    batch.rebuild = true;
+                }
+                is_lpc_source(path)
+            });
+            if !batch.rebuild && batch.paths.is_empty() {
+                return Ok(());
+            }
+            self.results.clear();
+            self.invalidations += 1;
+            progress(0, "invalidated");
+            progress(1, "rebuilding");
+            let db = self.database.take().unwrap();
+            if !batch.rebuild {
+                self.database = refresh_saved(inputs, db, batch.paths, &cancel);
+                if self.database.is_some() {
+                    self.version += 1;
+                    return Ok(());
+                }
+            }
+        } else {
+            progress(1, "building");
         }
-        if !db.valid_query_position(&uri, position) {
-            return Err("invalid_position");
-        }
+        self.build(cancel)
+    }
 
-        let (mut locations, origin) = WorkspaceQueries::new(db).definition_lookup(&uri, position);
-        locations.sort_by(|a, b| {
-            a.uri
-                .cmp(&b.uri)
-                .then(a.range.start.line.cmp(&b.range.start.line))
-                .then(a.range.start.character.cmp(&b.range.start.character))
-        });
-        locations.dedup();
-        let status = match (&origin, locations.len()) {
-            (DefinitionOrigin::WorkspaceFallback, _) | (DefinitionOrigin::Member, 0) => "uncertain",
-            (_, 0) => "not_found",
-            (_, 1) => "ok",
-            _ => "uncertain",
-        };
-        const PAGE: usize = 50;
+    pub fn execute(
+        &mut self,
+        mut query: Query,
+        cancel: Arc<AtomicU64>,
+        progress: impl Fn(u8, &str),
+    ) -> Result<Value, Failure> {
+        let uri = query.validate(&self.root)?;
+        self.sync(cancel.clone(), &progress)?;
+        progress(2, "ready");
+        let token = query.cursor.take();
         let cursor = |offset: usize| {
             format!(
                 "{}-{:016x}",
                 offset,
-                self.keys.hash_one((&uri, args.line, args.column, offset))
+                self.keys.hash_one((&query, self.version, offset))
             )
         };
-        let start = if let Some(token) = args.cursor {
+        let start = if let Some(token) = token {
             token
                 .split_once('-')
                 .and_then(|(n, _)| n.parse::<usize>().ok())
-                .filter(|n| *n > 0 && *n < locations.len() && cursor(*n) == token)
+                .filter(|n| *n > 0 && cursor(*n) == token)
                 .ok_or("invalid_cursor")?
         } else {
             0
         };
-        let next = (locations.len() > start + PAGE).then(|| cursor(start + PAGE));
-        let point = |p: Position| json!({"line":p.line+1,"column":p.character+1});
-        let mut items = vec![];
-        for loc in locations.iter().skip(start).take(PAGE) {
-            let target = Url::parse(&loc.uri)
-                .ok()
-                .and_then(|url| url.to_file_path().ok())
-                .and_then(|p| p.canonicalize().ok())
-                .ok_or("invalid_target")?;
-            let file = target
-                .strip_prefix(&self.root)
-                .map_err(|_| "invalid_target")?
-                .to_str()
-                .ok_or("invalid_target")?
-                .replace('\\', "/");
-            items.push(json!({"file":file,"source":origin,"range":{
-                "start":point(loc.range.start),"end":point(loc.range.end)
-            }}));
+        if !self.results.contains_key(&query) {
+            let result = query.run(
+                &self.root,
+                self.database.as_mut().ok_or("index_not_ready")?,
+                uri.as_deref(),
+                &cancel,
+            )?;
+            if cancel.load(Ordering::Acquire) != 0 {
+                return Err("cancelled");
+            }
+            if self.results.len() >= 384 || result.items.len() > 2048 {
+                self.results.clear();
+            }
+            self.results.insert(query.clone(), result);
         }
+        let result = &self.results[&query];
+        let count = result.items.len();
+        if start > 0 && start >= count {
+            return Err("invalid_cursor");
+        }
+        let end = (start + 50).min(count);
+        let status = if result.uncertain {
+            "uncertain"
+        } else if count == 0 {
+            "not_found"
+        } else {
+            "ok"
+        };
+        progress(3, "complete");
         Ok(
-            json!({"projectId":self.id,"snapshotVersion":1,"source":"disk",
-            "status":status,"items":items,"truncated":next.is_some(),"nextCursor":next}),
+            json!({"projectId":self.id,"snapshotVersion":self.version,"source":"disk","status":status,
+            "items":&result.items[start..end],"truncated":end<count,"nextCursor":(end<count).then(||cursor(end)),
+            "indexState":"ready","analysisComplete":self.skipped_files==0,"skippedFiles":self.skipped_files,
+            "cachedFiles":self.cached_files,"invalidations":self.invalidations}),
         )
     }
 }
@@ -243,24 +333,24 @@ mod tests {
     #[test]
     fn cancelled_cold_build_discards_partial_snapshot_and_retry_reuses_index() {
         let mut project = fixture();
-        let query = || Definition {
-            file: "player.c".into(),
-            line: 6,
-            column: 26,
-            cursor: None,
+        let query = || {
+            Query::parse(&json!({"name":"lpc_definition","arguments":{"file":"player.c","line":6,"column":26}})).unwrap()
         };
         assert_eq!(
-            project.definition(query(), Arc::new(AtomicU64::new(1))),
+            project.execute(query(), Arc::new(AtomicU64::new(1)), |_, _| {}),
             Err("index_not_ready")
         );
         assert!(project.database.is_none());
-        let first = project.definition(query(), Arc::default()).unwrap();
+        let first = project.execute(query(), Arc::default(), |_, _| {}).unwrap();
         let metrics = project.database.as_ref().unwrap().metrics();
         assert_eq!(first["items"][0]["file"], "base.c");
-        assert_eq!(project.definition(query(), Arc::default()).unwrap(), first);
+        assert_eq!(
+            project.execute(query(), Arc::default(), |_, _| {}).unwrap(),
+            first
+        );
         let after = project.database.as_ref().unwrap().metrics();
         assert_eq!(metrics.snapshot_build_count, after.snapshot_build_count);
-        assert_eq!(metrics.query_count + 1, after.query_count);
+        assert_eq!(metrics.query_count, after.query_count);
     }
 
     #[test]
