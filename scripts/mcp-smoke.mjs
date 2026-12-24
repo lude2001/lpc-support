@@ -256,13 +256,25 @@ try {
     const directive = { file: 'lookup.c', line: 1, column: 11 };
     let cursor;
     await session(async query => {
-        const first = await query(directive);
-        assert.equal(first.status, 'uncertain');
-        assert.equal(first.items.length, 50);
-        assert.equal(first.truncated, true);
-        cursor = first.nextCursor;
-        assert.ok(cursor);
-        const last = await query({ ...directive, cursor });
+        // A delayed filesystem event from fixture creation can invalidate a cursor.
+        // Restart only after proving that the snapshot actually advanced.
+        let first = await query(directive);
+        let last;
+        for (let attempt = 0; attempt < 5; attempt++) {
+            assert.equal(first.status, 'uncertain');
+            assert.equal(first.items.length, 50);
+            assert.equal(first.truncated, true);
+            cursor = first.nextCursor;
+            assert.ok(cursor);
+            last = await query({ ...directive, cursor });
+            if (last.reason !== 'invalid_cursor') break;
+            const next = await query(directive);
+            assert.equal(next.projectId, first.projectId);
+            assert.ok(next.snapshotVersion > first.snapshotVersion, 'Cursor rejected on the same snapshot');
+            first = next;
+        }
+        assert.equal(last.status, 'uncertain', last.reason);
+        assert.equal(last.snapshotVersion, first.snapshotVersion);
         assert.equal(last.truncated, false);
         assert.equal(new Set([...first.items, ...last.items].map(item => item.file)).size, 51);
         assert.equal((await query({ ...directive, cursor, column: 12 })).reason, 'invalid_cursor');
@@ -270,9 +282,12 @@ try {
         assert.equal(fallback.status, 'uncertain');
         assert.equal(fallback.items[0].source, 'workspace_fallback');
         writeFileSync(path.join(root, 'other.c'), 'int another() { return 0; }\n');
-        for (let i = 0; i < 100 && (await query(directive)).snapshotVersion === first.snapshotVersion; i++) {
+        let current = await query(directive);
+        for (let i = 0; i < 100 && current.snapshotVersion === first.snapshotVersion; i++) {
             await new Promise(resolve => setTimeout(resolve, 40));
+            current = await query(directive);
         }
+        assert.ok(current.snapshotVersion > first.snapshotVersion, 'No filesystem invalidation observed');
         assert.equal((await query({ ...directive, cursor })).reason, 'invalid_cursor');
     });
     await session(async query => assert.equal((await query({ ...directive, cursor })).reason, 'invalid_cursor'));
