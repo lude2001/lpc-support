@@ -175,6 +175,9 @@ for (const target of ['win32-x64', 'win32-arm64', 'linux-x64', 'linux-arm64', 'd
         const result = await f.check({ target });
         assert.equal(result.result, 'passed');
         assert.equal(result.target, target);
+        assert.equal(result.name, f.manifest.name);
+        assert.equal(result.publisher, f.manifest.publisher);
+        assert.equal(result.version, f.manifest.version);
         assert.equal(result.nativeSnippetsPerLanguage, 9);
         assert.equal(result.efunDocuments, 1);
         assert.equal(result.efunBodies, 2);

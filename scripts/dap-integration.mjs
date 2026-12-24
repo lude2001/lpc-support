@@ -10,7 +10,9 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 
 assert.equal(process.platform, 'win32', 'Requires the Windows FluffOS compile service');
-const [dist, suite] = process.argv.slice(2).filter(arg=>arg!=='--codex');
+const [dist, suite] = process.argv.slice(2).filter(arg=>!arg.startsWith('--'));
+const soak = process.argv.includes('--soak');
+const interactive = process.argv.includes('--interactive');
 assert.ok(dist && suite, 'Usage: npm run test:dap-smoke -- <driver-dist> <FluffOS-testsuite>');
 const binary = path.resolve(process.env.LPC_RUST_SERVER_PATH || 'dist/bin/lpc-language-server.exe');
 const driver = path.resolve(dist, 'driver.exe');
@@ -26,7 +28,7 @@ const drivers = [];
 const watchdog = setTimeout(() => {
     child?.kill();
     for (const { process } of drivers) process.kill();
-}, 120000+Number(process.env.LPC_DAP_CYCLES||0)*6000);
+}, soak ? 7500000 : interactive ? 1200000 : 120000+Number(process.env.LPC_DAP_CYCLES||0)*6000);
 async function boot(cwd, configFile) {
     const process = spawn(driver, [configFile], { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     drivers.push({ process, closed: once(process, 'close') });
@@ -114,14 +116,17 @@ void tick(){write_file("/data/dap-pulse",sprintf("%d", ++ticks),1);call_out("tic
 void create(){tick();}`);
     write('checks/limit.h','int limit(int now) {\n    return now + 10;\n}\n');
     write('checks/swap.c', 'string dev_test(){ recompile_object(find_object("/checks/timer")); return "{\\"ok\\":true}"; }');
-    write(file,timer(false));
+    if (interactive) {
+        const { challenge } = await import('./ai-acceptance.mjs');
+        challenge(write,timer(false));
+    } else write(file,timer(soak));
     const server = await boot(root, config);
     const started = execFileSync('powershell.exe',['-NoProfile','-Command',
         '(Get-Process -Id '+server.pid+').StartTime.ToUniversalTime().ToFileTimeUtc()'],{windowsHide:true,encoding:'utf8'}).trim();
     const grant = { project:root, driver, lpccp, config, pid:server.pid, started,
         directories:['checks'], allow:['compile','test','reload'] };
     const authorize = overrides => writeFileSync(auth, JSON.stringify({instances:{dev:{...grant,...overrides}}}));
-    const debug={port:debugPort,token,heartbeat,pauseSeconds:15};
+    const debug={port:debugPort,token,heartbeat,pauseSeconds:interactive?30:15};
     authorize({debug});
     async function client(){
         child = spawn(binary,['--mcp','--project',root],{cwd:temp,windowsHide:true,
@@ -205,6 +210,15 @@ void create(){tick();}`);
     };
     const done=()=>wait(s=>!s.testRunning);
     const bp={file,line};
+    if (interactive) {
+        const { drive } = await import('./ai-acceptance.mjs');
+        return drive(root,call);
+    }
+    if (soak) {
+        const { soakTest } = await import('./release-soak.mjs');
+        return soakTest({call, attach, cmd, stop, done, bp, file, line, pulse,
+            binary, pids:[child.pid,server.pid]});
+    }
     if (process.argv.includes('--editor')) {
         write('lpc-support.json', JSON.stringify({version:1,configHellPath:'etc/config.test'}));
         write('checks/fault.lpc','string dev_test(){error("fixture fault");return "{}";}');

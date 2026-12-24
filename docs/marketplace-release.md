@@ -29,8 +29,17 @@ PR CI 用于验收改动，正式上传使用成功的 main CI 产物。
 ## 2. 下载六个平台包
 
 1. 打开仓库的 [Actions → CI](https://github.com/lude2001/lpc-support/actions/workflows/ci.yml)，进入上述成功的 main 运行记录。
-2. 在 **Artifacts** 中下载表格所列的六个 artifact，解压出 `.vsix` 文件。例如 `lpc-support-darwin-arm64-0.60.0.vsix` 是 Apple Silicon Mac 的包。
+2. 在 **Artifacts** 中下载表格所列的六个 artifact，解压出 `.vsix` 文件。例如 `lpc-support-darwin-arm64-0.64.0.vsix` 是 Apple Silicon Mac 的包。
 3. 核对六个文件的平台和版本，全部来自同一次 CI，存入该版本的发布目录。
+4. 在对应 main 提交上执行下列只读检查。传入只存这六个 VSIX 的目录。保留输出的包和 sidecar SHA-256、提交和运行链接。检查能验证文件内容，不能代替人工核对来源运行。
+
+```powershell
+npm run check:release -- <six-package-directory>
+```
+
+CI 在每台原生构建机上运行 `npm run check:release -- --target <platform>`，校验清单、锁文件、
+变更日志版本、包内身份、目标架构、双语资源和原生校验和，确认冒烟测试使用的二进制与包内文件一致。
+本机手动打包前请将历史 VSIX 存放在其他目录，单平台模式要求工作区根目录仅有本次生成的包。
 
 `lpc-support-vsix` 是 **Build and test** job 上传的当前平台副本，发布时使用表格中的六个平台 artifact 即可。
 

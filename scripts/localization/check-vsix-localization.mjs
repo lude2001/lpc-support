@@ -361,7 +361,8 @@ export async function checkVsixLocalization(filename, { target, contract } = {})
     }
     const efuns = checkEfunResources(files, expected);
     const native = checkNative(files, modes, actualTarget);
-    return { result: 'passed', target: actualTarget, languages: locales, nativeSnippetsPerLanguage: 9,
+    const { name, publisher, version } = manifest;
+    return { result: 'passed', target: actualTarget, name, publisher, version, languages: locales, nativeSnippetsPerLanguage: 9,
         efunDocuments: efuns.documents, efunBodies: efuns.documents * locales.length,
         efunCategoriesPerLanguage: efuns.categories, runtimeMessages: keys(bundles.en).length,
         native, inspectedFiles: files.size };
