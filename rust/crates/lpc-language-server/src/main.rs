@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     path::PathBuf,
     sync::{Arc, Mutex},
 };
@@ -12,11 +11,12 @@ use lpc_formatter::FormatterConfig;
 use lpc_language_server::document_store::{ContentChange, DocumentStore};
 use lpc_language_server::efun_docs;
 use lpc_language_server::messages::{RequestKind, ServerMessage};
-use lpc_language_server::project_preprocessor::WorkspacePreprocessorConfig;
 use lpc_language_server::semantic_tokens::{TOKEN_MODIFIERS, TOKEN_TYPES};
 use lpc_language_server::syntax_store::SyntaxStore;
+use lpc_language_server::workspace::{
+    WorkspaceConfigSnapshot, WorkspaceQueries, configure_workspace,
+};
 use lpc_language_server::workspace_index::WorkspaceIndexController;
-use lpc_preprocessor::definitions_from_list;
 use lpc_protocol::{HEALTH_METHOD, HealthStatusResponse, PerformanceStatus, ProcessMemoryStatus};
 use lsp_server::{Connection, Message, Notification, Request, RequestId, Response};
 use serde::Deserialize;
@@ -139,31 +139,6 @@ struct FormatterPreferences {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct WorkspaceConfigSnapshot {
-    #[serde(default)]
-    preprocessor_defines: Vec<String>,
-    #[serde(default)]
-    instance_resolution_functions: HashMap<String, Vec<String>>,
-    resolved_config: Option<ResolvedConfigSnapshot>,
-    enable_type_checking: Option<bool>,
-    enable_unused_global_var_check: Option<bool>,
-    enable_unused_parameter_check: Option<bool>,
-    enforce_local_variable_declaration_at_block_start: Option<bool>,
-    search_efun_definition_in_inheritance_chain: Option<bool>,
-    format_indent_size: Option<usize>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ResolvedConfigSnapshot {
-    #[serde(default)]
-    include_directories: Vec<String>,
-    global_include_file: Option<String>,
-    simulated_efun_file: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct SourceFileChangeParams {
     uri: String,
 }
@@ -221,6 +196,14 @@ struct InputDiagnostic {
 }
 
 fn main() -> Result<()> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("--mcp")) {
+        anyhow::ensure!(
+            args.next().as_deref() == Some(std::ffi::OsStr::new("--project")) && args.len() == 1,
+            "usage: lpc-language-server --mcp --project <directory>"
+        );
+        return lpc_language_server::mcp::run(PathBuf::from(args.next().unwrap()));
+    }
     let (connection, io_threads) = Connection::stdio();
     let initialize_result = json!({
         "capabilities": {
@@ -328,67 +311,22 @@ fn run(
                 }
                 if request.method == "lpc/workspaceIndex/rebuild" {
                     let params: WorkspaceConfigSyncParams = serde_json::from_value(request.params)?;
-                    let type_checking_enabled = params
-                        .workspaces
-                        .iter()
-                        .all(|workspace| workspace.enable_type_checking.unwrap_or(true));
-                    let unused_global_var_check_enabled = params
-                        .workspaces
-                        .iter()
-                        .any(|workspace| workspace.enable_unused_global_var_check.unwrap_or(false));
-                    let unused_parameter_check_enabled = params
-                        .workspaces
-                        .iter()
-                        .any(|workspace| workspace.enable_unused_parameter_check.unwrap_or(false));
-                    let enforce_local_variable_declaration_at_block_start =
-                        params.workspaces.iter().any(|workspace| {
-                            workspace
-                                .enforce_local_variable_declaration_at_block_start
-                                .unwrap_or(false)
-                        });
-                    let search_efun_definition_in_inheritance_chain =
-                        params.workspaces.iter().any(|workspace| {
-                            workspace
-                                .search_efun_definition_in_inheritance_chain
-                                .unwrap_or(false)
-                        });
                     formatter_config = formatter_preferences(&params);
-                    let definitions = definitions_from_list(
-                        &params
-                            .workspaces
-                            .iter()
-                            .flat_map(|workspace| workspace.preprocessor_defines.iter().cloned())
-                            .collect::<Vec<_>>(),
-                    );
-                    let preprocessor_workspaces = preprocessor_workspace_configs(
-                        &params.workspace_roots,
-                        &params.workspaces,
-                        &efun_names,
-                    );
-                    let roots: Vec<_> = params
-                        .workspace_roots
-                        .into_iter()
-                        .map(PathBuf::from)
-                        .collect();
-                    syntax.configure_preprocessor(
-                        definitions.clone(),
-                        preprocessor_workspaces.clone(),
-                    );
+                    let inputs;
                     {
                         let mut database = analysis.lock().map_err(|_| {
                             anyhow::anyhow!(ServerMessage::AnalysisLockPoisoned.render(locale))
                         })?;
-                        database.set_type_checking_enabled(type_checking_enabled);
-                        database.set_diagnostic_preferences(
-                            unused_global_var_check_enabled,
-                            unused_parameter_check_enabled,
-                            enforce_local_variable_declaration_at_block_start,
+                        inputs = configure_workspace(
+                            &mut database,
+                            &params.workspace_roots,
+                            &params.workspaces,
+                            &efun_names,
                         );
-                        database.set_search_efun_definition_in_inheritance_chain(
-                            search_efun_definition_in_inheritance_chain,
+                        syntax.configure_preprocessor(
+                            inputs.definitions.clone(),
+                            inputs.workspaces.clone(),
                         );
-                        database.set_predefined_macros(definitions.clone());
-                        apply_workspace_resolution(&mut database, &params.workspaces);
                     }
                     connection
                         .sender
@@ -404,9 +342,9 @@ fn run(
                             }),
                         )))?;
                     let result = workspace_index.rebuild(
-                        roots,
-                        definitions,
-                        preprocessor_workspaces,
+                        inputs.roots,
+                        inputs.definitions,
+                        inputs.workspaces,
                         open_header_overlays(&documents),
                         Arc::clone(&analysis),
                     );
@@ -458,62 +396,22 @@ fn run(
                 if notification.method == "lpc/workspaceConfigSync" {
                     let params: WorkspaceConfigSyncParams =
                         serde_json::from_value(notification.params)?;
-                    let type_checking_enabled = params
-                        .workspaces
-                        .iter()
-                        .all(|workspace| workspace.enable_type_checking.unwrap_or(true));
-                    let unused_global_var_check_enabled = params
-                        .workspaces
-                        .iter()
-                        .any(|workspace| workspace.enable_unused_global_var_check.unwrap_or(false));
-                    let unused_parameter_check_enabled = params
-                        .workspaces
-                        .iter()
-                        .any(|workspace| workspace.enable_unused_parameter_check.unwrap_or(false));
-                    let enforce_local_variable_declaration_at_block_start =
-                        params.workspaces.iter().any(|workspace| {
-                            workspace
-                                .enforce_local_variable_declaration_at_block_start
-                                .unwrap_or(false)
-                        });
-                    let search_efun_definition_in_inheritance_chain =
-                        params.workspaces.iter().any(|workspace| {
-                            workspace
-                                .search_efun_definition_in_inheritance_chain
-                                .unwrap_or(false)
-                        });
                     formatter_config = formatter_preferences(&params);
-                    let definitions = definitions_from_list(
-                        &params
-                            .workspaces
-                            .iter()
-                            .flat_map(|workspace| workspace.preprocessor_defines.iter().cloned())
-                            .collect::<Vec<_>>(),
-                    );
-                    let preprocessor_workspaces = preprocessor_workspace_configs(
-                        &params.workspace_roots,
-                        &params.workspaces,
-                        &efun_names,
-                    );
-                    syntax.configure_preprocessor(
-                        definitions.clone(),
-                        preprocessor_workspaces.clone(),
-                    );
+                    let inputs;
                     {
                         let mut database = analysis.lock().map_err(|_| {
                             anyhow::anyhow!(ServerMessage::AnalysisLockPoisoned.render(locale))
                         })?;
-                        database.set_type_checking_enabled(type_checking_enabled);
-                        database.set_diagnostic_preferences(
-                            unused_global_var_check_enabled,
-                            unused_parameter_check_enabled,
-                            enforce_local_variable_declaration_at_block_start,
+                        inputs = configure_workspace(
+                            &mut database,
+                            &params.workspace_roots,
+                            &params.workspaces,
+                            &efun_names,
                         );
-                        database.set_search_efun_definition_in_inheritance_chain(
-                            search_efun_definition_in_inheritance_chain,
+                        syntax.configure_preprocessor(
+                            inputs.definitions.clone(),
+                            inputs.workspaces.clone(),
                         );
-                        database.set_predefined_macros(definitions.clone());
-                        apply_workspace_resolution(&mut database, &params.workspaces);
                         for document in documents.iter() {
                             let snapshot = syntax.open(document)?;
                             database.invalidate(&document.uri);
@@ -534,7 +432,7 @@ fn run(
                                 &connection,
                                 document.uri.clone(),
                                 document.version,
-                                database.diagnostics(&document.uri),
+                                WorkspaceQueries::new(&mut database).diagnostics(&document.uri),
                             )?;
                         }
                     }
@@ -553,13 +451,9 @@ fn run(
                         request_id
                     });
                     workspace_index.start(
-                        params
-                            .workspace_roots
-                            .into_iter()
-                            .map(PathBuf::from)
-                            .collect(),
-                        definitions,
-                        preprocessor_workspaces,
+                        inputs.roots,
+                        inputs.definitions,
+                        inputs.workspaces,
                         open_header_overlays(&documents),
                         Arc::clone(&analysis),
                         move |result| {
@@ -617,7 +511,7 @@ fn run(
                                 &connection,
                                 document.uri.clone(),
                                 document.version,
-                                database.diagnostics(&document.uri),
+                                WorkspaceQueries::new(&mut database).diagnostics(&document.uri),
                             )?;
                         }
                     }
@@ -635,7 +529,7 @@ fn run(
                                 if database.document_version(&document.uri) != Some(document.version) {
                                     continue;
                                 }
-                                let diagnostics = database.diagnostics(&document.uri);
+                                let diagnostics = WorkspaceQueries::new(&mut database).diagnostics(&document.uri);
                                 let _ = sender.send(Message::Notification(Notification::new(
                                     "textDocument/publishDiagnostics".to_owned(),
                                     json!({ "uri": document.uri, "version": document.version, "diagnostics": diagnostics }),
@@ -739,7 +633,7 @@ fn run(
                                     if database.document_version(&document.uri) != Some(document.version) {
                                         continue;
                                     }
-                                    let diagnostics = database.diagnostics(&document.uri);
+                                    let diagnostics = WorkspaceQueries::new(&mut database).diagnostics(&document.uri);
                                     let _ = sender.send(Message::Notification(Notification::new(
                                         "textDocument/publishDiagnostics".to_owned(),
                                         json!({ "uri": document.uri, "version": document.version, "diagnostics": diagnostics }),
@@ -767,77 +661,6 @@ fn run(
 
     workspace_index.cancel();
     Ok(())
-}
-
-fn preprocessor_workspace_configs(
-    roots: &[String],
-    workspaces: &[WorkspaceConfigSnapshot],
-    efun_names: &[String],
-) -> Vec<WorkspacePreprocessorConfig> {
-    roots
-        .iter()
-        .enumerate()
-        .map(|(index, root)| {
-            let resolved = workspaces
-                .get(index)
-                .and_then(|workspace| workspace.resolved_config.as_ref());
-            WorkspacePreprocessorConfig {
-                root: PathBuf::from(root),
-                include_directories: resolved
-                    .map(|config| {
-                        config
-                            .include_directories
-                            .iter()
-                            .map(PathBuf::from)
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-                global_include_file: resolved.and_then(|config| config.global_include_file.clone()),
-                efun_names: efun_names.to_vec(),
-            }
-        })
-        .collect()
-}
-
-fn apply_workspace_resolution(
-    database: &mut AnalysisDatabase,
-    workspaces: &[WorkspaceConfigSnapshot],
-) {
-    let global_includes = workspaces
-        .iter()
-        .filter_map(|workspace| workspace.resolved_config.as_ref())
-        .filter_map(|config| config.global_include_file.clone())
-        .map(|path| path.trim_matches(['<', '>', '"']).to_owned())
-        .collect();
-    let include_directories = workspaces
-        .iter()
-        .filter_map(|workspace| workspace.resolved_config.as_ref())
-        .flat_map(|config| config.include_directories.iter().cloned())
-        .collect();
-    let simulated_efun_files = workspaces
-        .iter()
-        .filter_map(|workspace| workspace.resolved_config.as_ref())
-        .filter_map(|config| config.simulated_efun_file.clone())
-        .collect();
-    let mut instance_resolution_functions = HashMap::<String, Vec<String>>::new();
-    for workspace in workspaces {
-        for (name, paths) in &workspace.instance_resolution_functions {
-            let targets = instance_resolution_functions
-                .entry(name.clone())
-                .or_default();
-            for path in paths {
-                if !targets.contains(path) {
-                    targets.push(path.clone());
-                }
-            }
-        }
-    }
-    database.set_workspace_resolution(
-        global_includes,
-        include_directories,
-        instance_resolution_functions,
-    );
-    database.set_simulated_efun_files(simulated_efun_files);
 }
 
 fn workspace_roots(value: Value) -> Vec<PathBuf> {
@@ -901,7 +724,7 @@ fn handle_request(
         return send_ok(
             connection,
             request.id,
-            analysis.workspace_symbols(&params.query),
+            WorkspaceQueries::new(analysis).workspace_symbols(&params.query),
         );
     }
 
@@ -965,7 +788,7 @@ fn handle_request(
         return send_ok(
             connection,
             request.id,
-            analysis.workspace_diagnostics(&params.uri_prefix),
+            WorkspaceQueries::new(analysis).workspace_diagnostics(&params.uri_prefix),
         );
     }
 
@@ -1047,13 +870,14 @@ fn handle_request(
         return send_ok(
             connection,
             request.id,
-            analysis.definition(&params.text_document.uri, params.position),
+            WorkspaceQueries::new(analysis).definition(&params.text_document.uri, params.position),
         );
     }
 
     if request.method == "textDocument/hover" {
         let params: PositionedDocumentParams = serde_json::from_value(request.params)?;
-        let result = analysis.hover(&params.text_document.uri, params.position);
+        let result =
+            WorkspaceQueries::new(analysis).hover(&params.text_document.uri, params.position);
         return send_ok(
             connection,
             request.id,
@@ -1071,7 +895,7 @@ fn handle_request(
         return send_ok(
             connection,
             request.id,
-            analysis.references(
+            WorkspaceQueries::new(analysis).references(
                 &params.text_document.uri,
                 params.position,
                 params.context.include_declaration,
@@ -1329,7 +1153,7 @@ fn handle_notification(
                 connection,
                 uri.clone(),
                 params.text_document.version,
-                analysis.diagnostics(&uri),
+                WorkspaceQueries::new(analysis).diagnostics(&uri),
             )?;
             if is_header_uri(&uri) {
                 refresh_other_open_documents(connection, documents, syntax, analysis, &uri)?;
@@ -1361,7 +1185,12 @@ fn handle_notification(
                     &snapshot.inactive_regions,
                 ),
             );
-            publish_diagnostics(connection, uri.clone(), version, analysis.diagnostics(&uri))?;
+            publish_diagnostics(
+                connection,
+                uri.clone(),
+                version,
+                WorkspaceQueries::new(analysis).diagnostics(&uri),
+            )?;
             if is_header_uri(&uri) {
                 refresh_other_open_documents(connection, documents, syntax, analysis, &uri)?;
             } else {
@@ -1374,7 +1203,7 @@ fn handle_notification(
                         connection,
                         dependent.uri.clone(),
                         dependent.version,
-                        analysis.diagnostics(&dependent.uri),
+                        WorkspaceQueries::new(analysis).diagnostics(&dependent.uri),
                     )?;
                 }
             }
@@ -1451,7 +1280,7 @@ fn refresh_other_open_documents(
             connection,
             document.uri.clone(),
             document.version,
-            analysis.diagnostics(&document.uri),
+            WorkspaceQueries::new(analysis).diagnostics(&document.uri),
         )?;
     }
     Ok(())

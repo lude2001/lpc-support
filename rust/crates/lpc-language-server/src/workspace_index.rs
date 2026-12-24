@@ -259,6 +259,30 @@ impl WorkspaceIndexController {
     }
 }
 
+/// A cancelled first query discards its private database. Never share a writable
+/// LSP cache or load editor overlays in the saved-file process.
+pub(crate) fn index_saved_project(
+    mut inputs: crate::workspace::IndexInputs,
+    analysis: Arc<Mutex<AnalysisDatabase>>,
+    cancelled: Arc<AtomicU64>,
+) -> WorkspaceIndexResult {
+    for workspace in &mut inputs.workspaces {
+        workspace.restrict_to_root = true;
+    }
+    index_roots(
+        inputs.roots,
+        inputs.definitions,
+        inputs.workspaces,
+        analysis,
+        cancelled,
+        0,
+        IndexOptions {
+            open_headers: vec![],
+            restore_cache: false,
+        },
+    )
+}
+
 fn index_roots(
     roots: Vec<PathBuf>,
     definitions: Vec<(String, String)>,
@@ -278,8 +302,16 @@ fn index_roots(
         };
     };
     let configuration_fingerprint = configuration_fingerprint(&definitions, &workspaces);
-    let cache_paths = workspace_cache_paths(&roots);
-    let current_stamps = file_stamps(&all_files);
+    let cache_paths = if workspaces.iter().any(|w| w.restrict_to_root) {
+        None
+    } else {
+        workspace_cache_paths(&roots)
+    };
+    let current_stamps = if cache_paths.is_some() {
+        file_stamps(&all_files)
+    } else {
+        BTreeMap::new()
+    };
     let can_cache_snapshot = options.open_headers.is_empty();
     let (files, cached_files) = if options.restore_cache && can_cache_snapshot {
         restore_workspace_cache(
@@ -597,7 +629,7 @@ fn index_file_with_parser(
     IndexOutcome::Indexed
 }
 
-fn source_file_uri(path: &Path) -> Option<String> {
+pub(crate) fn source_file_uri(path: &Path) -> Option<String> {
     let uri = Url::from_file_path(path).ok()?.to_string();
     Some(uri.replace('~', "%7E"))
 }
@@ -931,6 +963,67 @@ mod tests {
         assert_eq!(cached_files, 0);
 
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn queries_saved_a2_fixture_without_open_documents_or_snapshot_rebuilds() {
+        use crate::workspace::{WorkspaceQueries, configure_workspace};
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .unwrap()
+            .join("test/ai-query");
+        let config = serde_json::from_value(serde_json::json!({
+            "resolvedConfig": { "simulatedEfunFile": "/simul_efun" }
+        }))
+        .unwrap();
+        let mut database = AnalysisDatabase::default();
+        let inputs = configure_workspace(
+            &mut database,
+            &[root.to_str().unwrap().to_owned()],
+            &[config],
+            &[],
+        );
+        let analysis = Arc::new(Mutex::new(database));
+        let result = WorkspaceIndexController::default().rebuild(
+            inputs.roots,
+            inputs.definitions,
+            inputs.workspaces,
+            vec![],
+            Arc::clone(&analysis),
+        );
+        assert_eq!(result.status, "ready");
+        assert_eq!(result.indexed_files, 5);
+        let mut database = analysis.lock().unwrap();
+        let builds = database.metrics().snapshot_build_count;
+        let uri = |name| source_file_uri(&root.join(name)).unwrap();
+        let player = uri("player.c");
+        let call = Position {
+            line: 5,
+            character: 25,
+        };
+        for _ in 0..2 {
+            let mut queries = WorkspaceQueries::new(&mut database);
+            let definitions = queries.definition(&player, call);
+            assert_eq!(definitions.len(), 1);
+            assert_eq!(definitions[0].uri, uri("base.c"));
+            assert_eq!(queries.references(&player, call, false).len(), 1);
+            assert!(
+                queries
+                    .hover(&player, call)
+                    .unwrap()
+                    .contents
+                    .contains("恢复期限")
+            );
+            assert_eq!(queries.workspace_symbols("priority").len(), 2);
+            assert!(queries.diagnostics(&player).is_empty());
+            let errors = queries.workspace_diagnostics("");
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].uri, uri("broken.c"));
+            assert_eq!(errors[0].diagnostics[0].code, "syntax-error");
+        }
+        assert_eq!(database.metrics().snapshot_build_count, builds);
     }
 
     #[test]

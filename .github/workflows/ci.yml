@@ -86,6 +86,7 @@ jobs:
         run: |
           npm run build:rust
           npm run test:rust-smoke
+          npm run test:mcp-smoke
           npm run test:rust-localization
 
       - name: Run tests
@@ -163,6 +164,7 @@ jobs:
       - name: Smoke-test the native sidecar included in this platform package
         run: |
           npm run test:rust-smoke
+          npm run test:mcp-smoke
           npm run test:rust-localization
       - name: Upload platform VSIX
         uses: actions/upload-artifact@v7

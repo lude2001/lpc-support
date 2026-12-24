@@ -11,6 +11,7 @@ import {
 import { verifySyntaxCoverage } from './syntax-coverage-smoke.mjs';
 import { verifyFormatterUpgrade } from './formatter-upgrade-smoke.mjs';
 import { DiagnosticsInbox } from './diagnostics-inbox.mjs';
+import { verifyQueryBaseline } from './query-baseline.mjs';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '..');
 const executableName = process.platform === 'win32'
@@ -887,6 +888,7 @@ try {
         throw new Error(`Analysis snapshots were not versioned correctly: ${JSON.stringify(health)}`);
     }
 
+    await verifyQueryBaseline(connection);
     await connection.sendRequest('shutdown');
     await connection.sendNotification('exit');
     console.log(`Rust LSP smoke test passed (server ${health.serverVersion}).`);
