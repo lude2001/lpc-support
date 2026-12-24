@@ -49,6 +49,7 @@ jest.mock('../lsp/client/workspaceIndexController', () => ({
 }));
 
 jest.mock('vscode', () => ({}), { virtual: true });
+jest.mock('../debug/registerDebugger', () => ({ registerDebugger: jest.fn() }));
 
 describe('extension entrypoint', () => {
     let context: vscode.ExtensionContext;

@@ -1,0 +1,8 @@
+{
+    "Choose a local LPC workspace and an authorized instance alias. Do not put ports or secrets in launch.json.": "请选择本地 LPC 工作区及已授权的实例别名。不要在 launch.json 中填写端口或凭据。",
+    "Filter loaded LPC objects by path. Leave blank to show all.": "按路径筛选已加载的 LPC 对象。留空显示全部。",
+    "Open LPC object source": "打开 LPC 对象源码",
+    "No matching local source in this LPC debug session.": "当前 LPC 调试会话没有对应的本地源码。",
+    "Attach to FluffOS": "附加到 FluffOS",
+    "LPC debugging requires a trusted local Windows workspace.": "LPC 调试需要受信任的本地 Windows 工作区。"
+}

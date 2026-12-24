@@ -34,6 +34,7 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
+    "onDebugResolve:lpc",
     "onLanguage:lpc",
     "workspaceContains:**/lpc-support.json",
     "workspaceContains:config.hell",
@@ -72,6 +73,25 @@
     "undici": "7.28.0"
   },
   "contributes": {
+    "breakpoints": [{ "language": "lpc" }],
+    "debuggers": [{
+      "type": "lpc",
+      "label": "LPC (FluffOS)",
+      "languages": ["lpc"],
+      "configurationAttributes": {
+        "attach": {
+          "required": ["instance"],
+          "properties": {
+            "instance": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "%debug.instance%" }
+          }
+        }
+      },
+      "initialConfigurations": [{ "name": "%debug.attach%", "request": "attach", "type": "lpc", "instance": "dev" }],
+      "configurationSnippets": [{
+        "label": "%debug.attach%",
+        "body": { "name": "%debug.attach%", "request": "attach", "type": "lpc", "instance": "dev" }
+      }]
+    }],
     "languages": [
       {
         "id": "lpc",
@@ -106,6 +126,26 @@
       }
     ],
     "commands": [
+      {
+        "command": "lpc.objects.refresh",
+        "title": "%commands.lpc.objects.refresh.title%",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "lpc.objects.filter",
+        "title": "%commands.lpc.objects.filter.title%",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "lpc.objects.previous",
+        "title": "%commands.lpc.objects.previous.title%",
+        "icon": "$(chevron-left)"
+      },
+      {
+        "command": "lpc.objects.next",
+        "title": "%commands.lpc.objects.next.title%",
+        "icon": "$(chevron-right)"
+      },
       {
         "command": "lpc.startDriver",
         "title": "%commands.lpc.startDriver.title%",
@@ -193,6 +233,26 @@
     "menus": {
       "view/title": [
         {
+          "command": "lpc.objects.refresh",
+          "when": "view == lpcObjects",
+          "group": "navigation@0"
+        },
+        {
+          "command": "lpc.objects.filter",
+          "when": "view == lpcObjects",
+          "group": "navigation@1"
+        },
+        {
+          "command": "lpc.objects.previous",
+          "when": "view == lpcObjects",
+          "group": "navigation@2"
+        },
+        {
+          "command": "lpc.objects.next",
+          "when": "view == lpcObjects",
+          "group": "navigation@3"
+        },
+        {
           "command": "lpc.errorTree.refresh",
           "when": "view == lpcErrorTree",
           "group": "navigation@1"
@@ -261,6 +321,7 @@
       ]
     },
     "views": {
+      "debug": [{ "id": "lpcObjects", "name": "%views.lpcObjects.name%", "when": "debugType == lpc" }],
       "lpc-activitybar": [
         {
           "id": "lpcErrorTree",
@@ -583,6 +644,7 @@
     "test:dap-smoke": "node scripts/dap-integration.mjs",
     "test:ai-workflow": "node scripts/dap-integration.mjs --codex",
     "benchmark:mcp": "node scripts/mcp-benchmark.mjs",
+    "benchmark:dual": "node scripts/dual-benchmark.mjs",
     "test:rust-localization": "node scripts/localization/rust-localization-smoke.mjs",
     "test:ci-tools": "node --test scripts/tests/diagnostics-inbox.test.mjs",
     "probe:lsp": "node scripts/lsp-probe.mjs",
@@ -597,6 +659,9 @@
   "license": "MIT",
   "icon": "icon.png",
   "files": [
+    "docs/editor-debug.md",
+    "docs/mcp-debug.md",
+    "docs/mcp-runtime.md",
     "dist/**",
     "syntaxes/**",
     "snippets/**",

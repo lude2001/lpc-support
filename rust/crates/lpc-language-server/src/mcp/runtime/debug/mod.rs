@@ -1,6 +1,6 @@
 //! Session ownership, independent pause supervision and asynchronous dev_test.
 mod schema;
-mod session;
+pub mod session;
 mod wire;
 use super::{Action, Arguments, Grant, Runtime, alias, relative_path, safe_name};
 use serde::Deserialize;

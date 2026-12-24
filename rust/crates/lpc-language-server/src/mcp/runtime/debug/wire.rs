@@ -7,7 +7,7 @@ use std::{
     thread,
 };
 
-fn frame(reader: &mut impl BufRead) -> Option<Value> {
+pub(super) fn frame(reader: &mut impl BufRead) -> Option<Value> {
     let mut length = None;
     let mut remaining = 4096;
     loop {

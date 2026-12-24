@@ -1,3 +1,4 @@
+pub mod editor;
 use super::*;
 use std::{
     collections::{BTreeMap, HashSet, VecDeque},
