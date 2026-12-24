@@ -90,7 +90,7 @@ async function client(protocol,cache,clients,binary) {
 function percentile(values,p){
     return +[...values].sort((a,b)=>a-b)[Math.ceil(values.length*p)-1].toFixed(3);
 }
-async function run(group,cache,full,binary=candidate){
+async function run(group,cache,full,binary=candidate,answers){
     const clients=[];
     const start=performance.now();
     try{
@@ -100,8 +100,18 @@ async function run(group,cache,full,binary=candidate){
         if(full) await Promise.all(ready.map(async({protocol,request})=>{
             for(let i=0;i<10;i++) for(const point of points) for(const method of methods){
                 const before=performance.now();
-                await request(method,point);
+                const reply=await request(method,point);
                 (latency[protocol+'.'+method]??=[]).push(performance.now()-before);
+                if(answers && i===0){
+                    // Ignore random project/cursor IDs and unordered reference lists.
+                    // Never print or persist private locations, source or hover text.
+                    const result=protocol==='mcp'?reply.items:reply;
+                    const normalized=Array.isArray(result)?result.map(item=>JSON.stringify(item)).sort():result;
+                    const value=JSON.stringify([protocol==='mcp'?reply.status:null,normalized]);
+                    const key=[protocol,method,point.line,point.column].join('/');
+                    if(answers.has(key)) assert.ok(answers.get(key)===value,'Result changed: '+protocol+'.'+method);
+                    else answers.set(key,value);
+                }
             }
         }));
         const ids=clients.map(c=>c.child.pid).join(',');
@@ -111,6 +121,42 @@ async function run(group,cache,full,binary=candidate){
             query:Object.fromEntries(Object.entries(latency).map(([k,v])=>[k,[percentile(v,.5),percentile(v,.95)]]))};
     }finally{
         await Promise.all(clients.map(c=>c.close()));
+    }
+}
+// Each cold sample gets an empty, private cache. Keep both binaries on the same
+// query set and alternate order to reduce filesystem and thermal bias.
+async function compareCold(baseline) {
+    const mode=process.env.LPC_COMPARE_MODE;
+    const group=['lsp','mcp'].includes(mode)?[mode]:['lsp','mcp'];
+    const builds=[['baseline',baseline],['candidate',candidate]];
+    const runs={baseline:[],candidate:[]};
+    const answers=new Map();
+    for(let round=0;round<5;round++){
+        for(const [key,binary] of builds){
+            const cache=mkdtempSync(path.join(tmpdir(),'lpc-cold-'));
+            try{
+                const cold=await run(group,cache,false,binary);
+                assert.ok(cold.restored.every(n=>n===0));
+                const warm=await run(group,cache,true,binary,answers);
+                assert.ok(warm.restored.every(n=>n>0));
+                runs[key].push({cold,warm});
+                console.error(key,round+1,Math.round(cold.ms),Math.round(warm.ms),warm.restored);
+            } finally {
+                rmSync(cache,{recursive:true,force:true});
+            }
+        }
+        builds.reverse();
+    }
+    const expected=runs.baseline[0].warm.restored;
+    for(const [key,items] of Object.entries(runs)){
+        for(const {warm} of items)assert.deepEqual(warm.restored,expected);
+        const stats=phase=>({
+            ms:percentile(items.map(s=>s[phase].ms),.5),
+            peakMiB:percentile(items.map(s=>s[phase].peakMiB),1)
+        });
+        const query=Object.fromEntries(Object.keys(items[0].warm.query).map(method=>
+            [method,[0,1].map(i=>percentile(items.map(s=>s.warm.query[method][i]),.5))]));
+        console.log(JSON.stringify({key,group,cold:stats('cold'),warm:stats('warm'),query}));
     }
 }
 // Recheck P95 with alternating binaries and fresh processes, excluding cold-index time.
@@ -132,7 +178,9 @@ async function compare(baseline) {
         rmSync(cache,{recursive:true,force:true});
     }
 }
-if (process.env.LPC_COMPARE_BINARY) {
+if (process.env.LPC_COMPARE_BINARY && process.argv.includes('--cold')) {
+    await compareCold(process.env.LPC_COMPARE_BINARY);
+} else if (process.env.LPC_COMPARE_BINARY) {
     await compare(process.env.LPC_COMPARE_BINARY);
 } else for(const group of [['lsp'],['mcp'],['lsp','mcp']]){
     const cold=[],warm=[];
