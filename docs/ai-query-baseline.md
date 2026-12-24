@@ -29,7 +29,7 @@
 1. 执行 `npm run build:rust` 和 `npm run test:rust-smoke`。原有场景完成后应出现 `A2 saved-file LSP baseline passed.`。
 2. 执行 `npm run test:rust`。其中 `queries_saved_a2_fixture_without_open_documents_or_snapshot_rebuilds`
    直接调用 Rust 库，两轮查询后快照构建计数保持不变。该断言不衡量索引遍历成本。
-3. 基线另有一项已知漏报。在 6:59 请求包含声明的引用时，原版只返回模拟 efun 声明，缺少本文件第 6 行 [56, 66) 的调用。
-   后续验证引用工具时需复测，不能把漏报当成预期行为。
+3. 在 6:59 请求引用时，原版漏掉本文件第 6 行 [56, 66) 的模拟 efun 调用。第三个 PR 已修复，
+   LSP 和 MCP 均断言排除声明后只返回该调用，并在 Rust 层验证同名遮蔽。
 
 本次只建立 LSP 和共享库基准。MCP、非法输入、客户端接入及跨平台实测仍待验证，[A2](ai-development-roadmap.md) 保持未勾选。

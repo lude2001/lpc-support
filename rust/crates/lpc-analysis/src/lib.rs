@@ -338,6 +338,9 @@ struct CallSite {
 
 #[derive(Debug, Default)]
 struct DependencyGraph {
+    files: Vec<String>,
+    occurrences: HashMap<String, Vec<usize>>,
+    declarations: HashMap<String, Vec<(usize, usize)>>,
     forward: HashMap<String, HashSet<String>>,
     inherit_forward: HashMap<String, HashSet<String>>,
     reverse: HashMap<String, HashSet<String>>,
@@ -1299,6 +1302,12 @@ impl AnalysisDatabase {
         output
     }
 
+    pub fn indexed_uris(&self) -> Vec<String> {
+        let mut uris: Vec<_> = self.files.keys().cloned().collect();
+        uris.sort_unstable();
+        uris
+    }
+
     pub fn workspace_diagnostics(&mut self, uri_prefix: &str) -> Vec<WorkspaceDiagnosticsEntry> {
         let uris = self
             .files
@@ -1442,50 +1451,15 @@ impl AnalysisDatabase {
         }
 
         let visible = self.callable_visible_uris(uri);
-        let visible_locations = self
-            .files
+        let workspace_locations = self.workspace_symbol_locations(&name);
+        let visible_locations: Vec<_> = workspace_locations
             .iter()
-            .filter(|(candidate_uri, _)| visible.contains(candidate_uri.as_str()))
-            .flat_map(|(candidate_uri, file)| {
-                file.symbols
-                    .iter()
-                    .filter(|symbol| {
-                        symbol.name == name
-                            && matches!(
-                                symbol.kind,
-                                SymbolKind::Function | SymbolKind::Variable | SymbolKind::Type
-                            )
-                            && !symbol.local
-                    })
-                    .map(|symbol| Location {
-                        uri: candidate_uri.clone(),
-                        range: byte_range_to_lsp(&file.source, symbol.selection.clone()),
-                    })
-            })
-            .collect::<Vec<_>>();
+            .filter(|loc| visible.contains(&loc.uri))
+            .cloned()
+            .collect();
         if !visible_locations.is_empty() {
             return (visible_locations, Visible);
         }
-        let workspace_locations = self
-            .files
-            .iter()
-            .flat_map(|(candidate_uri, file)| {
-                file.symbols
-                    .iter()
-                    .filter(|symbol| {
-                        symbol.name == name
-                            && !symbol.local
-                            && matches!(
-                                symbol.kind,
-                                SymbolKind::Function | SymbolKind::Variable | SymbolKind::Type
-                            )
-                    })
-                    .map(|symbol| Location {
-                        uri: candidate_uri.clone(),
-                        range: byte_range_to_lsp(&file.source, symbol.selection.clone()),
-                    })
-            })
-            .collect::<Vec<_>>();
         if workspace_locations.len() == 1 {
             (workspace_locations, WorkspaceFallback)
         } else if workspace_locations.is_empty() {
@@ -1600,36 +1574,26 @@ impl AnalysisDatabase {
         }
         let symbols = resolved_symbols(file, &name, offset);
         let visible = self.callable_visible_uris(uri);
-        let mut workspace_symbols = self
-            .files
-            .iter()
-            .filter(|(candidate_uri, _)| visible.contains(candidate_uri.as_str()))
-            .flat_map(|(_, candidate)| {
-                candidate
-                    .symbols
-                    .iter()
-                    .map(move |symbol| (candidate, symbol))
-            })
-            .filter(|(_, symbol)| symbol.name == name && !symbol.local)
+        let graph = self.dependency_graph();
+        let candidates = graph.declarations.get(&name).into_iter().flatten();
+        let mut workspace_symbols = candidates
+            .clone()
+            .filter(|(id, _)| visible.contains(&graph.files[*id]))
             .collect::<Vec<_>>();
         if workspace_symbols.is_empty() {
-            workspace_symbols = self
-                .files
-                .values()
-                .flat_map(|candidate| {
-                    candidate
-                        .symbols
-                        .iter()
-                        .map(move |symbol| (candidate, symbol))
-                })
-                .filter(|(_, symbol)| symbol.name == name && !symbol.local)
-                .collect();
+            workspace_symbols.extend(candidates);
         }
         let callable = symbols
             .first()
             .copied()
             .map(|symbol| (file, symbol))
-            .or_else(|| (workspace_symbols.len() == 1).then(|| workspace_symbols[0]));
+            .or_else(|| {
+                let &[&(id, index)] = workspace_symbols.as_slice() else {
+                    return None;
+                };
+                let candidate = &self.files[&graph.files[id]];
+                Some((candidate, &candidate.symbols[index]))
+            });
         if let Some((defining_file, symbol)) = callable {
             let documentation = function_documentation(defining_file, symbol);
             return Some(HoverResult {
@@ -1734,16 +1698,12 @@ impl AnalysisDatabase {
             workspace_definitions: self.workspace_symbol_locations(&name),
             ..ReferenceResolutionCache::default()
         };
-        let mut candidate_uris = if member_reference {
-            if configured_consumers.is_empty() {
-                self.files
-                    .iter()
-                    .filter(|(_, file)| file.source.contains(&name))
-                    .map(|(uri, _)| uri.clone())
-                    .collect()
-            } else {
-                configured_consumers.clone()
-            }
+        let mut candidate_uris = if self.is_simulated_efun_dependency(&target.uri)
+            || (member_reference && configured_consumers.is_empty())
+        {
+            self.occurrence_files(&name).into_iter().collect()
+        } else if member_reference {
+            configured_consumers.clone()
         } else {
             self.related_uris(&target.uri)
         };
@@ -2458,6 +2418,30 @@ impl AnalysisDatabase {
                 }
             }
             for (candidate_uri, file) in &self.files {
+                let file_id = graph.files.len();
+                graph.files.push(candidate_uri.clone());
+                for range in &file.identifiers {
+                    if let Some(name) = file.source.get(range.clone()) {
+                        let ids = graph.occurrences.entry(name.to_owned()).or_default();
+                        if ids.last() != Some(&file_id) {
+                            ids.push(file_id);
+                        }
+                    }
+                }
+                for (index, symbol) in file.symbols.iter().enumerate() {
+                    if !symbol.local
+                        && matches!(
+                            symbol.kind,
+                            SymbolKind::Function | SymbolKind::Variable | SymbolKind::Type
+                        )
+                    {
+                        graph
+                            .declarations
+                            .entry(symbol.name.clone())
+                            .or_default()
+                            .push((file_id, index));
+                    }
+                }
                 for (index, definition) in file.macros.iter().enumerate() {
                     graph
                         .macro_locations
@@ -2664,15 +2648,14 @@ impl AnalysisDatabase {
             .iter()
             .map(|function| format!("{function}("))
             .collect::<Vec<_>>();
-        self.files
-            .iter()
-            .filter(|(_, file)| {
-                file.source.contains(member_name)
-                    && call_patterns
-                        .iter()
-                        .any(|function| file.source.contains(function))
+        self.occurrence_files(member_name)
+            .into_iter()
+            .filter(|uri| {
+                let file = &self.files[uri];
+                call_patterns
+                    .iter()
+                    .any(|function| file.source.contains(function))
             })
-            .map(|(uri, _)| uri.clone())
             .collect()
     }
 
@@ -2750,7 +2733,7 @@ impl AnalysisDatabase {
             } == *target;
         }
         if !resolution_cache.visible.contains_key(uri) {
-            let visible = self.visible_uris(uri);
+            let visible = self.callable_visible_uris(uri);
             let locations = resolution_cache
                 .workspace_definitions
                 .iter()
@@ -2766,24 +2749,31 @@ impl AnalysisDatabase {
         locations.len() == 1 && locations[0] == *target
     }
 
+    fn occurrence_files(&self, name: &str) -> Vec<String> {
+        let graph = self.dependency_graph();
+        graph
+            .occurrences
+            .get(name)
+            .into_iter()
+            .flatten()
+            .map(|&id| graph.files[id].clone())
+            .collect()
+    }
+
     fn workspace_symbol_locations(&self, name: &str) -> Vec<Location> {
-        self.files
-            .iter()
-            .flat_map(|(candidate_uri, file)| {
-                file.symbols
-                    .iter()
-                    .filter(|symbol| {
-                        symbol.name == name
-                            && !symbol.local
-                            && matches!(
-                                symbol.kind,
-                                SymbolKind::Function | SymbolKind::Variable | SymbolKind::Type
-                            )
-                    })
-                    .map(|symbol| Location {
-                        uri: candidate_uri.clone(),
-                        range: byte_range_to_lsp(&file.source, symbol.selection.clone()),
-                    })
+        let graph = self.dependency_graph();
+        graph
+            .declarations
+            .get(name)
+            .into_iter()
+            .flatten()
+            .map(|&(id, index)| {
+                let uri = &graph.files[id];
+                let file = &self.files[uri];
+                Location {
+                    uri: uri.clone(),
+                    range: byte_range_to_lsp(&file.source, file.symbols[index].selection.clone()),
+                }
             })
             .collect()
     }
@@ -9311,6 +9301,40 @@ mod tests {
         assert!(!facts.macro_scopes["ACTIVE"][0].contains(&after));
         assert!(facts.macro_scopes["__PACKAGE_DB__"][0].contains(&config_before));
         assert!(!facts.macro_scopes["__PACKAGE_DB__"][0].contains(&config_after));
+    }
+
+    #[test]
+    fn simulated_references_include_unrelated_consumers_but_exclude_shadows() {
+        let mut db = database("int demo() { return clock_tick(); }");
+        db.set_simulated_efun_files(vec!["/simul".to_owned()]);
+        let mut parser = Parser::new();
+        parser
+            .set_language(&tree_sitter_lpc_support::LANGUAGE.into())
+            .unwrap();
+        for (uri, source) in [
+            ("file:///simul.c", "int clock_tick() { return 1; }"),
+            ("file:///caller.c", "int other() { return clock_tick(); }"),
+            (
+                "file:///shadow.c",
+                "int clock_tick() { return 2; } int run() { return clock_tick(); }",
+            ),
+        ] {
+            db.index_source(uri, &parser.parse(source, None).unwrap(), source);
+        }
+        let mut refs = db
+            .references(
+                "file:///simul.c",
+                Position {
+                    line: 0,
+                    character: 6,
+                },
+                false,
+            )
+            .into_iter()
+            .map(|loc| loc.uri)
+            .collect::<Vec<_>>();
+        refs.sort();
+        assert_eq!(refs, ["file:///caller.c", "file:///demo.c"]);
     }
 
     #[test]

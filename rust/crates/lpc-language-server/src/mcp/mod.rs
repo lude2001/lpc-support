@@ -1,6 +1,8 @@
 //! Line-delimited MCP stdio. Protocol I/O remains responsive while the single
 //! analysis worker builds or queries the saved-file snapshot.
 mod project;
+mod query;
+mod watch;
 
 use std::{
     collections::HashMap,
@@ -15,27 +17,12 @@ use std::{
 };
 
 use anyhow::Result;
-use project::{Definition, Project};
+use project::Project;
+use query::{Query, tools};
 use serde_json::{Value, json};
 
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_FRAME: u64 = 1024 * 1024;
-
-fn tool() -> Value {
-    json!({
-        "name":"lpc_definition",
-        "description":"Find static LPC definitions in the saved project snapshot. Paths are project-relative with / separators. Lines and UTF-16 columns start at 1. Restart after editing files.",
-        "annotations":{"readOnlyHint":true,"openWorldHint":false},
-        "inputSchema":{"type":"object","additionalProperties":false,
-            "required":["file","line","column"],
-            "properties":{
-                "file":{"type":"string","minLength":1},
-                "line":{"type":"integer","minimum":1},
-                "column":{"type":"integer","minimum":1},
-                "cursor":{"type":"string"}
-            }}
-    })
-}
 
 fn write(value: Value) -> io::Result<()> {
     let mut out = io::stdout().lock();
@@ -53,8 +40,9 @@ fn response(id: &Value, result: Value) -> io::Result<()> {
 
 struct Job {
     id: Value,
-    args: Definition,
+    args: Query,
     cancel: Arc<AtomicU64>,
+    progress: Option<Value>,
 }
 
 type Pending = Arc<Mutex<HashMap<String, Arc<AtomicU64>>>>;
@@ -64,7 +52,14 @@ fn worker(mut project: Project, jobs: mpsc::Receiver<Job>, pending: Pending) {
         if job.cancel.load(Ordering::Acquire) != 0 {
             continue;
         }
-        let result = project.definition(job.args, Arc::clone(&job.cancel));
+        let result = project.execute(job.args, Arc::clone(&job.cancel), |step, state| {
+            if let Some(token) = &job.progress
+                && job.cancel.load(Ordering::Acquire) == 0
+            {
+                let _ = write(json!({"jsonrpc":"2.0","method":"notifications/progress",
+                    "params":{"progressToken":token,"progress":step,"total":3,"message":state}}));
+            }
+        });
         let mut active = pending.lock().unwrap();
         if job.cancel.load(Ordering::Acquire) != 0 {
             continue;
@@ -156,15 +151,12 @@ impl Session {
             "initialize" => error(id, -32600, "Already initialized"),
             _ if self.phase != Phase::Ready => error(id, -32002, "Server not initialized"),
             "tools/list" if params.get("cursor").is_none() => {
-                response(id, json!({"tools":[tool()]}))
+                response(id, json!({"tools":tools()}))
             }
             "tools/list" => error(id, -32602, "Invalid cursor"),
             "tools/call" => {
-                if params["name"] != "lpc_definition" {
-                    return error(id, -32602, "Unknown tool");
-                }
-                let Ok(args) = serde_json::from_value(params["arguments"].clone()) else {
-                    return error(id, -32602, "Invalid definition arguments");
+                let Some(args) = Query::parse(params) else {
+                    return error(id, -32602, "Unknown tool or invalid arguments");
                 };
                 let mut active = self.pending.lock().unwrap();
                 let key = id.to_string();
@@ -179,6 +171,10 @@ impl Session {
                         id: id.clone(),
                         args,
                         cancel,
+                        progress: params
+                            .pointer("/_meta/progressToken")
+                            .filter(|v| v.is_number() || v.is_string())
+                            .cloned(),
                     })
                     .is_err()
                 {

@@ -1,4 +1,4 @@
-# MCP definition preview / MCP 定义查询预览
+# Read-only LPC tools / MCP 只读查询
 
 ## Start / 启动
 
@@ -31,6 +31,29 @@ No response is expected for a cancelled call. Log output is separate from stdout
 无参数仍启动 LSP。MCP 通过标准输入输出传输单行 JSON-RPC，初始化后才开放工具。
 取消请求使用原请求 ID，关闭标准输入即可退出。无需编辑器、驱动、网络监听或写权限。
 
+## Tools / 工具
+
+| Name | Required | Optional | Output / 输出 |
+| --- | --- | --- | --- |
+| `lpc_definition` | file, line, column | cursor | Targets and origin / 候选位置和来源 |
+| `lpc_references` | file, line, column | includeDeclaration, cursor | Locations with isDeclaration / 默认含声明，传 false 可排除 |
+| `lpc_hover` | file, line, column | — | Markdown contents and range / 类型、签名和可用文档 |
+| `lpc_symbols` | query | file, cursor | Name, LSP symbol kind and range / 空串可列出所有符号 |
+| `lpc_diagnostics` | — | file, cursor | Code, severity, message and range / 不传文件时检查整个项目 |
+
+For example, use these argument objects with the A2 fixture in the order above.
+按表中顺序，以下参数可直接用于公开样例。
+
+```json
+[
+  {"file":"player.c","line":6,"column":26},
+  {"file":"player.c","line":6,"column":59,"includeDeclaration":false},
+  {"file":"player.c","line":6,"column":26},
+  {"query":"priority"},
+  {"file":"broken.c"}
+]
+```
+
 ## lpc_definition
 
 Example request for the [A2 fixture](../test/ai-query/) after initialization. 初始化后，以下请求查询样例中的继承定义。
@@ -50,6 +73,11 @@ Example result with an illustrative project ID follows.
 {
     "projectId": "example",
     "snapshotVersion": 1,
+    "indexState": "ready",
+    "analysisComplete": true,
+    "invalidations": 0,
+    "skippedFiles": 0,
+    "cachedFiles": 0,
     "source": "disk",
     "status": "ok",
     "items": [{
@@ -77,17 +105,32 @@ Example result with an illustrative project ID follows.
 ## Snapshot and recovery / 快照与恢复
 
 The first valid query builds an in-memory index of saved `.c` and `.h` files.
-This preview has one snapshot per process. **Restart after saving files or configuration.**
+The next query processes pending file notifications and invalidates affected consumers.
+Save to disk and retry if the filesystem has not delivered its event yet.
+Configuration changes and lost events trigger a full rebuild. Restart if the watcher fails.
 It reads analysis settings from `lpc-support.json` and its project-relative `configHellPath`
 (default `config.hell`). The root cannot be overridden by a tool call.
 There are no write, compile, reload or shell tools. Remove the stdio entry to disable MCP.
 
 首次有效查询建立独立内存索引，不读取未保存缓冲区，也不共用 LSP 可写缓存。
-**保存文件或配置后请重启 MCP 进程。** 本轮尚未提供文件监听和增量刷新。
+收到文件通知后，下次查询更新变更文件及其依赖方，递增快照版本并废弃旧游标。
+文件事件异步到达，刚保存时可能需要短暂等待后复查。目录结构、配置、全局头文件和事件溢出会触发重建。
+传入 `params._meta.progressToken` 可收到建索引、失效、重建、就绪和完成通知。
+`analysisComplete=false` 表示有文件被跳过，不能按诊断为空判断项目已通过。
 只读取预处理定义、实例解析映射和驱动配置中的分析路径，不执行编译配置。
 遇到 `invalid_path` 或 `invalid_config` 请核对项目根与配置路径，禁止越界和链接逃逸。
 遇到 `invalid_position` 请检查行列及 UTF-16 边界，遇到 `invalid_cursor` 请从第一页重新查询。
-若索引失败，请先检查文件权限和 UTF-8 编码，再重试。移除 stdio 配置即可停用 MCP。
+若索引失败，请先检查文件权限和 UTF-8 编码。遇到 `watch_failed` 请检查系统的目录监听额度并重启。移除 stdio 配置即可停用 MCP。
+
+### Private cache / 私有缓存
+
+Optional local environment variable `LPC_MCP_CACHE_ROOT` selects an absolute private
+directory outside the project. Cache entries contain source text. Do not share, sync or commit
+them. The MCP process takes an exclusive lock during restore and save. Without the setting
+or when busy it uses memory only. Stop MCP and remove its cache directory to reset it.
+
+可选环境变量 `LPC_MCP_CACHE_ROOT` 指定项目外私有目录的绝对路径。缓存包含源码，请勿共享、同步或提交。
+未设置或目录被占用时使用内存索引。停用 MCP 后可清除专用缓存。请勿指向 LSP 的缓存目录。
 
 ## Verification / 验证
 
@@ -95,7 +138,5 @@ Run `npm run test:rust-smoke` and `npm run test:mcp-smoke` against the same bina
 Set `LPC_RUST_SERVER_PATH` to test an extracted VSIX executable.
 Both suites share [the same target positions](../scripts/query-baseline.mjs).
 
-Windows x64 本地验证已从预览 VSIX 解包并比对二进制哈希，两个协议的冒烟均通过。
-使用临时配置的 Codex CLI `0.180.0-alpha.5`，通过 app-server 枚举并实际调用
-`lpc_definition`，结果与上方示例位置一致。没有发起模型请求。Claude Code、Gemini CLI 未测。
-本次验证覆盖定义查询，路线图 A1–A5 尚未整体验收。
+See [0.61 validation](ai-061-validation.md) for measured results and client coverage.
+实测结果和未测范围见[验收记录](ai-061-validation.md)。

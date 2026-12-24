@@ -265,11 +265,12 @@ pub(crate) fn index_saved_project(
     mut inputs: crate::workspace::IndexInputs,
     analysis: Arc<Mutex<AnalysisDatabase>>,
     cancelled: Arc<AtomicU64>,
+    cache: Option<PathBuf>,
 ) -> WorkspaceIndexResult {
     for workspace in &mut inputs.workspaces {
         workspace.restrict_to_root = true;
     }
-    index_roots(
+    index_roots_with_cache(
         inputs.roots,
         inputs.definitions,
         inputs.workspaces,
@@ -278,8 +279,12 @@ pub(crate) fn index_saved_project(
         0,
         IndexOptions {
             open_headers: vec![],
-            restore_cache: false,
+            restore_cache: cache.is_some(),
         },
+        cache.map(|directory| WorkspaceIndexCachePaths {
+            manifest: directory.join("manifest.json"),
+            analysis: directory.join("analysis.json"),
+        }),
     )
 }
 
@@ -292,6 +297,30 @@ fn index_roots(
     generation: u64,
     options: IndexOptions,
 ) -> WorkspaceIndexResult {
+    let cache_paths = workspace_cache_paths(&roots);
+    index_roots_with_cache(
+        roots,
+        definitions,
+        workspaces,
+        analysis,
+        generation_counter,
+        generation,
+        options,
+        cache_paths,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn index_roots_with_cache(
+    roots: Vec<PathBuf>,
+    definitions: Vec<(String, String)>,
+    workspaces: Vec<WorkspacePreprocessorConfig>,
+    analysis: Arc<Mutex<AnalysisDatabase>>,
+    generation_counter: Arc<AtomicU64>,
+    generation: u64,
+    options: IndexOptions,
+    cache_paths: Option<WorkspaceIndexCachePaths>,
+) -> WorkspaceIndexResult {
     let started_at = Instant::now();
     let Some(all_files) = source_files_for_generation(&roots, &generation_counter, generation)
     else {
@@ -302,11 +331,6 @@ fn index_roots(
         };
     };
     let configuration_fingerprint = configuration_fingerprint(&definitions, &workspaces);
-    let cache_paths = if workspaces.iter().any(|w| w.restrict_to_root) {
-        None
-    } else {
-        workspace_cache_paths(&roots)
-    };
     let current_stamps = if cache_paths.is_some() {
         file_stamps(&all_files)
     } else {
@@ -570,6 +594,52 @@ fn is_header_path(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("h"))
 }
 
+/// Apply one coalesced watcher batch. Collect reverse edges before mutating
+/// the graph, including consumers of previously missing headers.
+pub(crate) fn refresh_saved(
+    inputs: &crate::workspace::IndexInputs,
+    database: AnalysisDatabase,
+    mut paths: HashSet<PathBuf>,
+    cancel: &AtomicU64,
+) -> Option<AnalysisDatabase> {
+    let root = inputs.roots.first()?;
+    let mut database = database;
+    let mut dependents = HashSet::new();
+    for path in &paths {
+        dependents.extend(database.dependent_uris(&source_file_uri(path)?));
+    }
+    for uri in dependents {
+        let path = Url::parse(&uri).ok()?.to_file_path().ok()?;
+        if let Ok(path) = path.canonicalize() {
+            paths.insert(path);
+        }
+    }
+    let mut processor = ProjectPreprocessor::default();
+    processor.configure(inputs.definitions.clone(), inputs.workspaces.clone());
+    let mut parser = Parser::new();
+    parser
+        .set_language(&tree_sitter_lpc_support::LANGUAGE.into())
+        .ok()?;
+    let db = Arc::new(Mutex::new(database));
+    for path in paths {
+        if cancel.load(Ordering::Acquire) != 0 {
+            return None;
+        }
+        let uri = source_file_uri(&path)?;
+        db.lock().ok()?.remove_indexed(&uri);
+        if !path.is_file() || !path.canonicalize().ok()?.starts_with(root) {
+            continue;
+        }
+        if matches!(
+            index_file_with_parser(&path, &mut processor, &db, &mut parser),
+            IndexOutcome::Failed
+        ) {
+            return None;
+        }
+    }
+    Arc::into_inner(db)?.into_inner().ok()
+}
+
 fn index_file(
     path: &Path,
     preprocessor: &mut ProjectPreprocessor,
@@ -672,7 +742,7 @@ fn source_files_for_generation(
     Some(files)
 }
 
-fn ignored_directory(path: &Path) -> bool {
+pub(crate) fn ignored_directory(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| {
@@ -692,7 +762,7 @@ fn ignored_directory(path: &Path) -> bool {
         })
 }
 
-fn is_lpc_source(path: &Path) -> bool {
+pub(crate) fn is_lpc_source(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| {

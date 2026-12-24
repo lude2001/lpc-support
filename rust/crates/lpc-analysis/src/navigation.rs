@@ -43,10 +43,22 @@ pub struct AnalysisInspection {
 impl AnalysisDatabase {
     /// Search declaration records already held in memory; never read workspace files here.
     pub fn workspace_symbols(&mut self, query: &str) -> Vec<WorkspaceSymbol> {
+        self.search_symbols(query, None, 512)
+    }
+
+    pub fn search_symbols(
+        &mut self,
+        query: &str,
+        file_uri: Option<&str>,
+        limit: usize,
+    ) -> Vec<WorkspaceSymbol> {
         self.metrics.query_count += 1;
         let query = query.trim().to_lowercase();
         let mut results = Vec::new();
         for (uri, file) in &self.files {
+            if file_uri.is_some_and(|u| u != uri) {
+                continue;
+            }
             for symbol in &file.symbols {
                 if symbol.local || symbol.kind == SymbolKind::Parameter {
                     continue;
@@ -115,7 +127,7 @@ impl AnalysisDatabase {
         });
         ranked
             .into_iter()
-            .take(512)
+            .take(limit)
             .map(|(_, symbol)| symbol)
             .collect()
     }
