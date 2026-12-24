@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.64.0]
+
 - Reduced cold startup time for large LSP and MCP workspaces by preparing files concurrently, with up to four workers per process. Cache checks and unsaved editor changes remain isolated.
 - 加快大型工作区的 LSP 和 MCP 冷启动。每个进程最多四路并行分析，保留缓存校验和未保存文档保护。
 
