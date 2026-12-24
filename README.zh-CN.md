@@ -155,6 +155,9 @@ LPC[FluffOS] 是面向 VS Code 的 LPC / FluffOS 语言扩展。你可以沿着 
 Windows 可另行启用[开发服编译、测试和受控重载](docs/mcp-runtime.md)。默认关闭，
 须在项目外分别授权。重载可能销毁对象状态，仅限隔离开发服。
 
+[运行时调试](docs/mcp-debug.md)另需本机 Windows 回环 DAP 授权和游戏循环心跳。
+断点会暂停整个驱动，默认暂停上限为 30 秒。支持异步测试、读取现场、单步和恢复验证。
+
 ## 项目配置
 
 ### `lpc-support.json`

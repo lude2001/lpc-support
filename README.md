@@ -150,6 +150,10 @@ On Windows, [optional development tools](docs/mcp-runtime.md) can compile,
 test and reload individual files on a local FluffOS test instance. Each operation
 requires a separate grant outside the project. Reloading can destroy live state.
 
+[Runtime debugging](docs/mcp-debug.md) requires a separate Windows loopback DAP grant
+and a live heartbeat. Use only an isolated development instance. A breakpoint stops
+the entire driver. The default pause limit is 30 seconds.
+
 ## Project Configuration
 
 ### `lpc-support.json`

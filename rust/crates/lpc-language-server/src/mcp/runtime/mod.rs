@@ -1,3 +1,4 @@
+pub(in crate::mcp) mod debug;
 mod process;
 mod protocol;
 #[cfg(test)]
@@ -75,11 +76,12 @@ fn alias(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Clone)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Grant {
     project: PathBuf,
-    lpccp: PathBuf,
+    lpccp: Option<PathBuf>,
+    debug: Option<debug::Config>,
     config: PathBuf,
     driver: PathBuf,
     pid: u32,
@@ -148,9 +150,34 @@ impl Grant {
         {
             return Err("ambiguous_target");
         }
-        let executable = outside(root, &self.lpccp)
+        let executable = outside(root, self.lpccp.as_deref().ok_or("invalid_lpccp")?)
             .filter(|p| p.file_name().is_some_and(|s| s == "lpccp.exe"))
             .ok_or("invalid_lpccp")?;
+        let (driver, started, config) = self.identity(root)?;
+        let timeout = self.timeout_ms.unwrap_or(15000);
+        if !(100..=120000).contains(&timeout) {
+            return Err("invalid_timeout");
+        }
+        let config = config.to_str().ok_or("invalid_config")?;
+        let normalized = config
+            .strip_prefix(r"\\?\")
+            .unwrap_or(config)
+            .replace('\\', "/")
+            .to_ascii_lowercase();
+        if !normalized.is_ascii() || normalized.starts_with("//") {
+            return Err("invalid_config");
+        }
+        Ok(Launch {
+            executable,
+            driver,
+            pid: self.pid,
+            started,
+            id: service_id(&normalized),
+            timeout: Duration::from_millis(timeout),
+        })
+    }
+
+    fn identity(&self, root: &Path) -> Result<(PathBuf, u64, PathBuf), &'static str> {
         let driver = outside(root, &self.driver).ok_or("invalid_driver")?;
         if !self.config.is_absolute() {
             return Err("invalid_config");
@@ -172,10 +199,7 @@ impl Grant {
         if !mudlib.is_absolute() || mudlib.canonicalize().ok().as_deref() != Some(root) {
             return Err("project_mismatch");
         }
-        let timeout = self.timeout_ms.unwrap_or(15000);
-        if !(100..=120000).contains(&timeout) {
-            return Err("invalid_timeout");
-        }
+
         let started = self
             .started
             .parse::<u64>()
@@ -195,24 +219,7 @@ impl Grant {
                 return Err("config_changed_since_start");
             }
         }
-        let config = config.to_str().ok_or("invalid_config")?;
-        let normalized = config
-            .strip_prefix(r"\\?\")
-            .unwrap_or(config)
-            .replace('\\', "/")
-            .to_ascii_lowercase();
-        if !normalized.is_ascii() || normalized.starts_with("//") {
-            return Err("invalid_config");
-        }
-        let id = service_id(&normalized);
-        Ok(Launch {
-            executable,
-            driver,
-            pid: self.pid,
-            started,
-            id,
-            timeout: Duration::from_millis(timeout),
-        })
+        Ok((driver, started, config))
     }
 }
 
@@ -298,10 +305,25 @@ impl Runtime {
                 "inputSchema":{"type":"object","required":["instance","file"],"additionalProperties":false,
                     "properties":{"instance":{"type":"string","enum":aliases},"file":{"type":"string","minLength":1,"maxLength":1024}}}}));
         }
+        let aliases = policy
+            .instances
+            .iter()
+            .filter(|(name, g)| alias(name) && g.matches(&self.root) && g.debug.is_some())
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>();
+        if !aliases.is_empty() {
+            if let Some(t) = tools.iter_mut().find(|t| t["name"] == "lpc_test") {
+                t["inputSchema"]["properties"]["session"] = json!({"type":"string","description":"Return immediately and poll lpc_debug_status for the result in this attached session."});
+            }
+            tools.extend(debug::tools(&aliases));
+        }
         tools
     }
 
     pub fn execute(&self, call: Call, cancel: &AtomicU64) -> Value {
+        self.timed(call, cancel, Duration::ZERO)
+    }
+    fn timed(&self, call: Call, cancel: &AtomicU64, extra: Duration) -> Value {
         let start = Instant::now();
         let mut result = json!({"ok":false,"operation":call.action.name(),"instance":call.args.instance,
             "target":null,"phase":"authorize","reason":"","exit_code":null,
@@ -310,7 +332,7 @@ impl Runtime {
         if safe_name(&call.args.file) {
             result["target"] = json!(call.args.file);
         }
-        if let Err(reason) = self.invoke(&call, cancel, &mut result) {
+        if let Err(reason) = self.invoke(&call, cancel, &mut result, extra) {
             result["ok"] = json!(false);
             result["reason"] = json!(reason);
         }
@@ -327,6 +349,7 @@ impl Runtime {
         call: &Call,
         cancel: &AtomicU64,
         result: &mut Value,
+        extra: Duration,
     ) -> Result<(), &'static str> {
         let policy = self.read().ok_or("not_authorized")?;
         let grant = policy
@@ -350,7 +373,7 @@ impl Runtime {
             result["affected"] = json!([call.args.file]);
             result["verification"] = json!("behavior_check_required");
         }
-        let output = process::run(cmd, launch.timeout, cancel).inspect_err(|_| {
+        let output = process::run(cmd, launch.timeout + extra, cancel).inspect_err(|_| {
             result["instance_verified"] = json!(launch.check().is_ok());
         })?;
         result["exit_code"] = json!(output.code);

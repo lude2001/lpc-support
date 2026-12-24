@@ -3,6 +3,7 @@
 mod project;
 mod query;
 mod runtime;
+use runtime::debug;
 mod watch;
 
 use std::{
@@ -42,6 +43,7 @@ fn response(id: &Value, result: Value) -> io::Result<()> {
 enum Operation {
     Static(Query),
     Runtime(runtime::Call),
+    Debug(debug::Call),
 }
 
 struct Job {
@@ -51,16 +53,27 @@ struct Job {
     progress: Option<Value>,
 }
 
-type Pending = Arc<Mutex<HashMap<String, Arc<AtomicU64>>>>;
+struct Request {
+    token: Arc<AtomicU64>,
+    runtime: bool,
+}
+type Pending = Arc<Mutex<HashMap<String, Request>>>;
 
-fn worker(root: PathBuf, runtime: runtime::Runtime, jobs: mpsc::Receiver<Job>, pending: Pending) {
+fn worker(
+    root: PathBuf,
+    runtime: runtime::Runtime,
+    debug: debug::Controller,
+    jobs: mpsc::Receiver<Job>,
+    pending: Pending,
+) {
     let mut project = Project::new(root);
     for job in jobs {
         if job.cancel.load(Ordering::Acquire) != 0 {
             continue;
         }
         let result = match job.args {
-            Operation::Runtime(call) => Ok(runtime.execute(call, &job.cancel)),
+            Operation::Runtime(call) => Ok(debug.run(&runtime, call, &job.cancel)),
+            Operation::Debug(call) => Ok(debug.execute(&runtime, call, &job.cancel)),
             Operation::Static(query) => {
                 project.execute(query, Arc::clone(&job.cancel), |step, state| {
                     if let Some(token) = &job.progress
@@ -100,6 +113,8 @@ struct Session {
     runtime: runtime::Runtime,
     pending: Pending,
     queue: mpsc::SyncSender<Job>,
+    debug_queue: mpsc::SyncSender<Job>,
+    debug: debug::Controller,
 }
 
 impl Session {
@@ -118,13 +133,16 @@ impl Session {
                     self.phase = Phase::Ready
                 }
                 "notifications/cancelled" => {
-                    if let Some(token) = self
+                    if let Some(request) = self
                         .pending
                         .lock()
                         .unwrap()
                         .remove(&params["requestId"].to_string())
                     {
-                        token.store(1, Ordering::Release);
+                        request.token.store(1, Ordering::Release);
+                        if request.runtime {
+                            self.debug.cancel(false);
+                        }
                     }
                 }
                 _ => {}
@@ -173,6 +191,7 @@ impl Session {
                 let Some(args) = Query::parse(params)
                     .map(Operation::Static)
                     .or_else(|| runtime::Call::parse(params).map(Operation::Runtime))
+                    .or_else(|| debug::parse(params).map(Operation::Debug))
                 else {
                     return error(id, -32602, "Unknown tool or invalid arguments");
                 };
@@ -182,9 +201,19 @@ impl Session {
                     return error(id, -32600, "Duplicate request id");
                 }
                 let cancel = Arc::new(AtomicU64::new(0));
-                active.insert(key.clone(), Arc::clone(&cancel));
-                if self
-                    .queue
+                active.insert(
+                    key.clone(),
+                    Request {
+                        token: Arc::clone(&cancel),
+                        runtime: !matches!(args, Operation::Static(_)),
+                    },
+                );
+                let queue = if matches!(args, Operation::Debug(_)) {
+                    &self.debug_queue
+                } else {
+                    &self.queue
+                };
+                if queue
                     .try_send(Job {
                         id: id.clone(),
                         args,
@@ -217,7 +246,23 @@ pub fn run(root: PathBuf) -> Result<()> {
     let pending = Pending::default();
     let runtime = runtime::Runtime::new(root.clone());
     let (queue, jobs) = mpsc::sync_channel(32);
+    let debug = debug::Controller::default();
+    let supervisor = debug.supervise(runtime.clone());
+    let (debug_queue, debug_jobs) = mpsc::sync_channel(16);
+    let debug_worker = {
+        let (root, runtime, debug, pending) = (
+            root.clone(),
+            runtime.clone(),
+            debug.clone(),
+            pending.clone(),
+        );
+        thread::Builder::new()
+            .name("mcp-debug".into())
+            .spawn(move || worker(root, runtime, debug, debug_jobs, pending))?
+    };
     let mut session = Session {
+        debug_queue,
+        debug: debug.clone(),
         phase: Phase::New,
         runtime: runtime.clone(),
         pending: Arc::clone(&pending),
@@ -225,7 +270,7 @@ pub fn run(root: PathBuf) -> Result<()> {
     };
     let worker = thread::Builder::new()
         .name("mcp-analysis".into())
-        .spawn(move || worker(root, runtime, jobs, pending))?;
+        .spawn(move || worker(root, runtime, debug, jobs, pending))?;
     let mut input = io::stdin().lock();
     let mut frame = Vec::new();
     loop {
@@ -249,10 +294,17 @@ pub fn run(root: PathBuf) -> Result<()> {
             Err(_) => error(&Value::Null, -32700, "Parse error")?,
         }
     }
-    for token in session.pending.lock().unwrap().values() {
-        token.store(1, Ordering::Release);
+    for request in session.pending.lock().unwrap().values() {
+        request.token.store(1, Ordering::Release);
     }
+    session.debug.cancel(true);
     drop(session);
+    debug_worker
+        .join()
+        .map_err(|_| anyhow::anyhow!("MCP debug worker failed"))?;
+    supervisor
+        .join()
+        .map_err(|_| anyhow::anyhow!("DAP watchdog failed"))?;
     worker
         .join()
         .map_err(|_| anyhow::anyhow!("MCP analysis worker failed"))?;
