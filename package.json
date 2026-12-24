@@ -580,6 +580,8 @@
     "test:rust-smoke": "node scripts/rust-lsp-smoke.mjs",
     "test:mcp-smoke": "node scripts/mcp-smoke.mjs",
     "test:driver-integration": "node scripts/driver-integration.mjs",
+    "test:dap-smoke": "node scripts/dap-integration.mjs",
+    "test:ai-workflow": "node scripts/dap-integration.mjs --codex",
     "benchmark:mcp": "node scripts/mcp-benchmark.mjs",
     "test:rust-localization": "node scripts/localization/rust-localization-smoke.mjs",
     "test:ci-tools": "node --test scripts/tests/diagnostics-inbox.test.mjs",

@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+- Added 13 opt-in Windows FluffOS debugger tools for MCP, including conditional breakpoints, logpoints, stepping and heartbeat-verified recovery. Run tests asynchronously with a debug session.
+- 新增 13 项 Windows 本机 FluffOS 调试工具，独立授权，支持异步测试、条件断点、日志点、调用栈、变量、只读求值、单步和心跳恢复验证。
+
 - Added opt-in local Windows MCP tools for compilation, test execution and controlled reloads. The default session remains read-only. Existing editor compilation backends are unchanged.
 - Windows 新增可分别授权的 `lpc_compile`、`lpc_test`、`lpc_reload`，区分已加载未验证、测试入口缺失、断言失败、服务不可用和协议异常。默认只启用静态查询。
 - Start the bundled server with `--mcp --project <root>` for read-only definition, reference, hover, symbol and diagnostic queries. Saved-file updates are tracked automatically. Fixed missing references to simulated efuns in both LSP and MCP.
