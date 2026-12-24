@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
+import { checkMemory } from './release-memory.mjs';
 
 const continuous = process.argv.includes('--continuous');
 const duration = continuous ? 0 : 2 * 60 * 60 * 1000;
@@ -59,6 +60,7 @@ export async function soakTest({call,attach,cmd,stop,done,bp,file,line,pulse,bin
     const start=performance.now();
     const firstPulse=pulse();
     let completed=0;
+    const samples=[];
     sets=0;
     console.log(JSON.stringify({started:new Date().toISOString(),before,continuous}));
     while(performance.now()-start<duration || completed<cycles){
@@ -66,7 +68,11 @@ export async function soakTest({call,attach,cmd,stop,done,bp,file,line,pulse,bin
         if(completed<cycles && performance.now()-start>=completed*duration/cycles){
             await cycle();
             completed++;
-            if(completed%5===0)console.log(JSON.stringify({cycles:completed,sets,elapsed:Math.floor((performance.now()-start)/1000),bytes:memory(pids)}));
+            if(completed%5===0) {
+                const bytes = memory(pids);
+                samples.push(bytes);
+                console.log(JSON.stringify({cycles:completed,sets,elapsed:Math.floor((performance.now()-start)/1000),bytes}));
+            }
         }
         if (!continuous) await delay(1000);
     }
@@ -74,8 +80,10 @@ export async function soakTest({call,attach,cmd,stop,done,bp,file,line,pulse,bin
     const queries=sets*5;
     const after=await sample();
     const growth=after.map((bytes,i)=>+(100*(bytes/before[i]-1)).toFixed(2));
-    console.log(JSON.stringify({elapsed,queries,cycles:completed,before,after,growth,pulses:pulse()-firstPulse}));
+    const trace = JSON.parse(readFileSync(new URL('../docs/ai-064-heap.json', import.meta.url), 'utf8'));
+    const assessment = checkMemory({ fingerprint, before, after, samples, continuous, trace });
+    console.log(JSON.stringify({elapsed,queries,cycles:completed,before,after,growth,pulses:pulse()-firstPulse,assessment}));
     assert.ok(queries >= (continuous ? 5 * cycles : 30000),'Insufficient active sampling');
     assert.ok(pulse()-firstPulse >= (continuous ? cycles : 6000),'Insufficient heartbeat progress');
-    assert.ok(growth.every(n=>n<=10),'Memory grew by more than 10%, investigate before release');
+    assert.equal(assessment.failures.length, 0, assessment.failures.join('; '));
 }
