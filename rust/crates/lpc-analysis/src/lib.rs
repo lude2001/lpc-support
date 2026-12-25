@@ -7001,7 +7001,12 @@ fn direct_call_name(expression: &str) -> Option<&str> {
 
 fn model_registry_path(source: &str, key: &str) -> Option<String> {
     let key_index = source.find(&format!("\"{key}\""))?;
-    let entry = source.get(key_index..key_index.saturating_add(512).min(source.len()))?;
+    let tail = source.get(key_index..)?;
+    let entry_end = tail
+        .char_indices()
+        .nth(512)
+        .map_or(tail.len(), |(index, _)| index);
+    let entry = tail.get(..entry_end)?;
     let path_key = entry.find("\"path\"")?;
     let path_value = entry.get(path_key + "\"path\"".len()..)?;
     let quote = path_value.find('"')?;
@@ -8418,6 +8423,87 @@ mod tests {
         assert!(definitions[0].uri.ends_with("/model/login_model.c"));
         let hover = database.hover("file:///demo.c", position).unwrap();
         assert!(hover.contents.contains("create login popup"));
+    }
+
+    #[test]
+    fn resolves_direct_and_assigned_model_get_members_from_workspace_style_sources() {
+        let source = concat!(
+            "inherit F_CLEAN_UP;\n",
+            "void direct_demo() {\n",
+            "  write(PROTOCOL_D->model_get(\"popup\")->render_comb(\n",
+            "      \"x\", ({})));\n",
+            "}\n",
+            "void assigned_demo() {\n",
+            "  object popup;\n",
+            "  popup = PROTOCOL_D->model_get(\"popup\");\n",
+            "  popup->render_comb(\"x\", ({}));\n",
+            "}\n",
+        );
+        let mut database = database(source);
+        let mut parser = Parser::new();
+        parser
+            .set_language(&tree_sitter_lpc_support::LANGUAGE.into())
+            .unwrap();
+        let protocol_server = format!(
+            concat!(
+                "private mapping query_model_registry() {{\n",
+                "  return ([\"popup\": ([\"path\": \"/adm/protocol/model/popup_model\"])]);\n",
+                "}}\n",
+                "object model_get(string name) {{ return 0; }}\n",
+                "// x{}\n",
+            ),
+            "中文".repeat(300),
+        );
+        for (uri, dependency) in [
+            (
+                "file:///mud/include/globals.h",
+                "#define PROTOCOL_D \"/adm/protocol/protocol_server\"\n".to_owned(),
+            ),
+            (
+                "file:///mud/adm/protocol/protocol_server.c",
+                protocol_server,
+            ),
+            (
+                "file:///mud/adm/protocol/model/popup_model.c",
+                "varargs string render_comb(string title, mixed buttons, int columns) { return title; }\n"
+                    .to_owned(),
+            ),
+        ] {
+            let tree = parser.parse(&dependency, None).unwrap();
+            database.index_source(uri, &tree, &dependency);
+        }
+
+        let direct_member_start = source.find("render_comb").unwrap();
+        let direct_position = byte_to_lsp_position(source, direct_member_start + 1);
+        let direct_definitions = database.definition("file:///demo.c", direct_position);
+        assert_eq!(direct_definitions.len(), 1);
+        assert_eq!(
+            direct_definitions[0].uri,
+            "file:///mud/adm/protocol/model/popup_model.c"
+        );
+        assert!(
+            database
+                .hover("file:///demo.c", direct_position)
+                .is_some_and(|hover| hover.contents.contains("render_comb"))
+        );
+        let direct_completion = database.completion_candidates(
+            "file:///demo.c",
+            byte_to_lsp_position(source, direct_member_start + 6),
+        );
+        assert!(
+            direct_completion
+                .iter()
+                .any(|candidate| candidate.label == "render_comb")
+        );
+
+        let assigned_member_start = source.rfind("render_comb").unwrap();
+        let assigned_position = byte_to_lsp_position(source, assigned_member_start + 1);
+        let assigned_definitions = database.definition("file:///demo.c", assigned_position);
+        assert_eq!(assigned_definitions.len(), 1);
+        assert_eq!(
+            assigned_definitions[0].uri,
+            "file:///mud/adm/protocol/model/popup_model.c"
+        );
     }
 
     #[test]

@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.64.1]
+
+- Fixed definition navigation, hover and completion for statically resolvable `model_get(...)` object methods when UTF-8 content appears near the model registry entry. Added regression coverage for direct chains and assigned model variables.
+- 修复模型注册表附近包含 UTF-8 内容时，对可静态解析的 `model_get(...)` 对象方法无法进行定义跳转、悬停和补全的问题；新增直接链式调用及赋值变量调用的回归测试。
+
 ## [0.64.0]
 
 - Reduced cold startup time for large LSP and MCP workspaces by preparing files concurrently, with up to four workers per process. Cache checks and unsaved editor changes remain isolated.

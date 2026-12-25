@@ -2,7 +2,7 @@
   "name": "lpc-support",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.64.0",
+  "version": "0.64.1",
   "publisher": "ludexiang",
   "author": {
     "name": "easyCat",
