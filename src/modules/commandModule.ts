@@ -8,6 +8,16 @@ import { FunctionDocPanel } from '../functionDocPanel';
 import { RustFunctionDocumentationLookupProvider } from '../functionDocs/services/RustFunctionDocumentationLookupProvider';
 import type { TextDocumentHost } from '../language/shared/WorkspaceDocumentPathSupport';
 import type { LspClientManager } from '../lsp/client/LspClientManager';
+import { resolveLanguageServerRuntime } from '../lsp/client/languageServerRuntime';
+import {
+    formatMcpValidationReport,
+    getMcpConfigPath,
+    createMcpServerEntry,
+    serializeMcpConfig,
+    validateMcpSetup,
+    writeMcpConfigFile,
+    type McpConfigTarget
+} from '../mcp/mcpSetup';
 import { getLpcprjStartCommand, hasLpcprjCommand } from '../utils/lpcprj';
 
 type CompilationMode = 'local' | 'remote';
@@ -74,6 +84,10 @@ interface LocalCompileModeQuickPickItem extends vscode.QuickPickItem {
     value: LocalLpccpCompileMode;
 }
 
+interface McpConfigTargetQuickPickItem extends vscode.QuickPickItem {
+    target: 'clipboard' | McpConfigTarget;
+}
+
 export function registerCommands(
     registry: ServiceRegistry,
     context: vscode.ExtensionContext,
@@ -87,6 +101,8 @@ export function registerCommands(
     const projectConfigOnboardingService = registry.get(Services.ProjectConfigOnboarding);
     const errorTreeProvider = registry.get(Services.ErrorTree);
     const textDocumentHost = registry.get(Services.TextDocumentHost) as TextDocumentHost;
+    const mcpOutput = vscode.window.createOutputChannel(vscode.l10n.t('LPC MCP'));
+    context.subscriptions.push(mcpOutput);
 
     registerAnalysisInspector(context, lspClientManager);
 
@@ -126,6 +142,87 @@ export function registerCommands(
             vscode.window.showInformationMessage(vscode.l10n.t('Generated lpc-support.json: {0}', workspaceRoot));
         } else {
             vscode.window.showErrorMessage(vscode.l10n.t('Failed to generate lpc-support.json. Please try again later.'));
+        }
+    });
+
+    register(context, 'lpc.configureMcp', async () => {
+        const workspaceRoot = await resolveProjectConfigWorkspaceRoot();
+        if (!workspaceRoot) {
+            return;
+        }
+
+        let runtime: ReturnType<typeof resolveLanguageServerRuntime>;
+        try {
+            runtime = resolveLanguageServerRuntime(context);
+        } catch (error) {
+            vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+            return;
+        }
+
+        const selected = await vscode.window.showQuickPick<McpConfigTargetQuickPickItem>([
+            {
+                label: vscode.l10n.t('Copy portable MCP configuration'),
+                description: vscode.l10n.t('Copy a read-only stdio server entry without writing a file.'),
+                target: 'clipboard'
+            },
+            {
+                label: vscode.l10n.t('Create or update Cursor project MCP configuration'),
+                description: vscode.l10n.t('Write .cursor/mcp.json in the selected workspace.'),
+                target: 'cursor'
+            },
+            {
+                label: vscode.l10n.t('Create or update portable workspace MCP configuration'),
+                description: vscode.l10n.t('Write .mcp.json in the selected workspace.'),
+                target: 'workspace'
+            }
+        ], { placeHolder: vscode.l10n.t('Choose how to configure LPC MCP') });
+        if (!selected) {
+            return;
+        }
+
+        const entry = createMcpServerEntry(runtime.command, workspaceRoot);
+        if (selected.target === 'clipboard') {
+            await vscode.env.clipboard.writeText(serializeMcpConfig(entry));
+            vscode.window.showInformationMessage(vscode.l10n.t('Copied a read-only LPC MCP configuration to the clipboard.'));
+            return;
+        }
+
+        const configPath = getMcpConfigPath(workspaceRoot, selected.target);
+        try {
+            await writeMcpConfigFile(configPath, entry);
+            vscode.window.showInformationMessage(vscode.l10n.t('LPC MCP configuration written to {0}.', configPath));
+        } catch (error) {
+            vscode.window.showErrorMessage(
+                vscode.l10n.t('Failed to write LPC MCP configuration: {0}', error instanceof Error ? error.message : String(error))
+            );
+        }
+    });
+
+    register(context, 'lpc.validateMcpSetup', async () => {
+        const workspaceRoot = await resolveProjectConfigWorkspaceRoot();
+        if (!workspaceRoot) {
+            return;
+        }
+
+        let runtime: ReturnType<typeof resolveLanguageServerRuntime>;
+        try {
+            runtime = resolveLanguageServerRuntime(context);
+        } catch (error) {
+            vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+            return;
+        }
+
+        const result = await validateMcpSetup({
+            projectRoot: workspaceRoot,
+            sidecarCommand: runtime.command
+        });
+        mcpOutput.clear();
+        mcpOutput.appendLine(formatMcpValidationReport(result));
+        mcpOutput.show(true);
+        if (result.ok) {
+            vscode.window.showInformationMessage(vscode.l10n.t('LPC MCP setup is valid. Static tools are available.'));
+        } else {
+            vscode.window.showWarningMessage(vscode.l10n.t('LPC MCP setup needs attention. See the LPC MCP output for details.'));
         }
     });
 

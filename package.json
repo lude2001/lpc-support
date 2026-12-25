@@ -186,6 +186,16 @@
         "category": "%commands.category.lpc%"
       },
       {
+        "command": "lpc.configureMcp",
+        "title": "%commands.lpc.configureMcp.title%",
+        "category": "%commands.category.lpc%"
+      },
+      {
+        "command": "lpc.validateMcpSetup",
+        "title": "%commands.lpc.validateMcpSetup.title%",
+        "category": "%commands.category.lpc%"
+      },
+      {
         "command": "lpc.showFunctionDoc",
         "title": "%commands.lpc.showFunctionDoc.title%",
         "category": "%commands.category.lpc%",

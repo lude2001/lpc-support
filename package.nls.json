@@ -17,6 +17,8 @@
   "commands.lpc.manageCompilation.title": "Manage Compilation",
   "commands.lpc.configureSimulatedEfuns.title": "View Simulated Efun Entry Configuration Source",
   "commands.lpc.initProjectConfig.title": "Initialize LPC Project Configuration",
+  "commands.lpc.configureMcp.title": "Configure LPC MCP",
+  "commands.lpc.validateMcpSetup.title": "Validate LPC MCP Setup",
   "commands.lpc.showFunctionDoc.title": "Show Function Documentation",
   "commands.lpc.showAnalysisInspector.title": "Open LPC Analysis Inspector",
   "commands.lpc.rebuildWorkspaceIndex.title": "Rebuild LPC Workspace Index",

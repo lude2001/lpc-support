@@ -33,6 +33,22 @@ jest.mock('../../errorTreeDataProvider', () => ({
     ErrorTreeDataProvider: jest.fn()
 }));
 
+jest.mock('../../lsp/client/languageServerRuntime', () => ({
+    resolveLanguageServerRuntime: jest.fn().mockReturnValue({
+        kind: 'rust',
+        command: 'D:/extension/dist/bin/lpc-language-server.exe'
+    })
+}));
+
+jest.mock('../../mcp/mcpSetup', () => {
+    const actual = jest.requireActual('../../mcp/mcpSetup') as typeof import('../../mcp/mcpSetup');
+    return {
+        ...actual,
+        formatMcpValidationReport: jest.fn().mockReturnValue('MCP validation report'),
+        validateMcpSetup: jest.fn()
+    };
+});
+
 describe('registerCommands', () => {
     afterEach(() => { (vscode.env as { language: string }).language = 'zh-cn'; });
     const expectedCommandIds = [
@@ -50,6 +66,8 @@ describe('registerCommands', () => {
         'lpc.startDriver',
         'lpc.configureSimulatedEfuns',
         'lpc.initProjectConfig',
+        'lpc.configureMcp',
+        'lpc.validateMcpSetup',
         'lpc.renameVarToSnakeCase',
         'lpc.renameVarToCamelCase',
         'lpc.generateJavadoc'
@@ -86,7 +104,8 @@ describe('registerCommands', () => {
         context = {
             subscriptions: [],
             extensionPath: '/mock/extension',
-            globalStoragePath: '/mock/storage'
+            globalStoragePath: '/mock/storage',
+            asAbsolutePath: (relativePath: string) => path.join('/mock/extension', relativePath)
         } as vscode.ExtensionContext;
 
         efunDocsManager = {
@@ -187,6 +206,7 @@ describe('registerCommands', () => {
         (vscode.window.showInformationMessage as jest.Mock).mockClear();
         (vscode.window.showWarningMessage as jest.Mock).mockClear();
         (vscode.window.showErrorMessage as jest.Mock).mockClear();
+        (vscode.env.clipboard.writeText as jest.Mock).mockClear();
         (vscode.workspace.onDidChangeConfiguration as jest.Mock).mockClear();
         (vscode.workspace.getConfiguration as jest.Mock).mockImplementation((section?: string) => {
             if (section === 'lpc') {
@@ -291,6 +311,46 @@ describe('registerCommands', () => {
 
         expect(projectConfigOnboardingService.generateProjectConfig).toHaveBeenCalledWith('D:/workspace');
         expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(expect.stringContaining('lpc-support.json'));
+    });
+
+    test('configureMcp copies a read-only portable configuration without authorization fields', async () => {
+        registerCommands(registry, context);
+        const handlers = getRegisteredHandlers();
+        (vscode.workspace as any).workspaceFolders = [{ uri: { fsPath: 'D:/workspace' } }];
+        (vscode.window.showQuickPick as LooseMock).mockResolvedValueOnce({ target: 'clipboard' });
+
+        await handlers.get('lpc.configureMcp')?.();
+
+        expect(vscode.env.clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining('"--mcp"'));
+        expect((vscode.env.clipboard.writeText as jest.Mock).mock.calls[0][0]).not.toContain('LPC_MCP_AUTH_FILE');
+        expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
+            expect.stringContaining('LPC MCP')
+        );
+    });
+
+    test('validateMcpSetup writes a report and shows the static MCP result', async () => {
+        const mcpSetup = jest.requireMock('../../mcp/mcpSetup') as {
+            validateMcpSetup: jest.MockedFunction<(...args: any[]) => Promise<any>>;
+        };
+        mcpSetup.validateMcpSetup.mockResolvedValueOnce({
+            ok: true,
+            projectRoot: 'D:/workspace',
+            sidecarCommand: 'D:/extension/lpc-language-server.exe',
+            checks: []
+        });
+        registerCommands(registry, context);
+        const handlers = getRegisteredHandlers();
+        (vscode.workspace as any).workspaceFolders = [{ uri: { fsPath: 'D:/workspace' } }];
+
+        await handlers.get('lpc.validateMcpSetup')?.();
+
+        expect(mcpSetup.validateMcpSetup).toHaveBeenCalledWith({
+            projectRoot: 'D:/workspace',
+            sidecarCommand: 'D:/extension/dist/bin/lpc-language-server.exe'
+        });
+        expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
+            expect.stringContaining('LPC MCP')
+        );
     });
 
     test('manageCompilation toggles local system command in project config', async () => {
