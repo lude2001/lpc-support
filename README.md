@@ -157,6 +157,26 @@ requires a separate grant outside the project. Reloading can destroy live state.
 and a live heartbeat. Use only an isolated development instance. A breakpoint stops
 the entire driver. The default pause limit is 30 seconds.
 
+## Platform support
+
+The table describes the current extension support boundary. `No` means that the
+0.64 extension path is not enabled on that platform. It does not claim that every
+FluffOS driver build lacks the underlying capability.
+
+| Capability | Interface | Windows | Linux | macOS |
+| --- | --- | --- | --- | --- |
+| Language features and Rust LSP | Editor / LSP | Yes | Yes | Yes |
+| Read-only static MCP (5 tools) | `--mcp` stdio | Yes | Yes | Yes |
+| Compile, test and reload (3 tools) | MCP + local development driver | Yes | No | No |
+| Runtime debugging (13 tools) | MCP debug + DAP | Yes | No | No |
+| Editor attach and loaded-object browser | VS Code / Cursor DAP | Yes | No | No |
+
+The Windows-only MCP runtime path uses the local development driver's named-pipe
+compile service, external authorization and loopback identity checks. The locally
+maintained FluffOS driver also has a native plain-TCP DAP implementation, but this
+extension does not currently enable its runtime or editor-debug path outside Windows.
+Existing editor compilation backends remain separate from the MCP runtime matrix.
+
 ## Project Configuration
 
 ### `lpc-support.json`

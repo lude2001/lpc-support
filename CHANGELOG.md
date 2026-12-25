@@ -9,6 +9,19 @@
 - Fixed definition navigation, hover and completion for statically resolvable `model_get(...)` object methods when UTF-8 content appears near the model registry entry. Added regression coverage for direct chains and assigned model variables.
 - 修复模型注册表附近包含 UTF-8 内容时，对可静态解析的 `model_get(...)` 对象方法无法进行定义跳转、悬停和补全的问题；新增直接链式调用及赋值变量调用的回归测试。
 
+### Platform support / 平台支持
+
+| Capability / 能力 | Interface / 接口 | Windows | Linux | macOS |
+| --- | --- | --- | --- | --- |
+| Language features and Rust LSP / 语言能力与 Rust LSP | Editor / LSP | Yes / 是 | Yes / 是 | Yes / 是 |
+| Read-only static MCP, 5 tools / 只读静态 MCP，5 项工具 | `--mcp` stdio | Yes / 是 | Yes / 是 | Yes / 是 |
+| Compile, test and reload, 3 tools / 编译、测试和重载，3 项工具 | MCP + local driver / MCP + 本机驱动 | Yes / 是 | No / 否 | No / 否 |
+| Runtime debugging, 13 tools / 运行时调试，13 项工具 | MCP debug + DAP | Yes / 是 | No / 否 | No / 否 |
+| Editor attach and loaded-object browser / 编辑器附加与对象浏览 | VS Code / Cursor DAP | Yes / 是 | No / 否 | No / 否 |
+
+The Windows-only runtime path uses the maintained FluffOS driver's named-pipe compile service and loopback identity checks. The driver has a native plain-TCP DAP implementation, while the extension's runtime and editor-debug paths remain Windows-only until platform-specific integration is completed.
+Windows 专属运行时路径使用我们维护的 FluffOS 驱动命名管道编译服务和回环身份校验。驱动已经具备原生目标上的 plain-TCP DAP 实现，但扩展的运行时和编辑器调试路径仍限于 Windows，等待完成对应平台的集成验证。
+
 ## [0.64.0]
 
 - Reduced cold startup time for large LSP and MCP workspaces by preparing files concurrently, with up to four workers per process. Cache checks and unsaved editor changes remain isolated.
