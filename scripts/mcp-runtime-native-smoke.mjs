@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createConnection } from 'node:net';
@@ -53,7 +53,9 @@ function writeFixture() {
     writeFileSync(config, source, 'utf8');
     writeFileSync(path.join(project, target), `string dev_test() {\n    return "{\\\"ok\\\":1,\\\"sentinel\\\":6}";\n}\n`, 'utf8');
     mkdirSync(runtimeDirectory, { recursive: true, mode: 0o700 });
-    const id = serviceId(config);
+    // FluffOS canonicalizes the config path before hashing it. This matters on
+    // macOS where /var is commonly a symlink to /private/var.
+    const id = serviceId(realpathSync.native(config));
     writeFileSync(policy, JSON.stringify({
         instances: {
             macos: {
