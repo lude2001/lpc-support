@@ -1,0 +1,1156 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index e68ba3e9..fbf08945 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -5,7 +5,7 @@ option(USE_JEMALLOC "Build driver with jemalloc support" ON)
+ option(ENABLE_SANITIZER "Build driver with sanitizer support" OFF)
+ option(BUILD_FUZZERS "Build AFL++/libFuzzer investigation harnesses (not shipped functionality)" OFF)
+ option(ENABLE_LUDE_COMPILE_SERVICE
+-  "Build the local Windows runtime compile-service extension into driver" OFF)
++  "Build the local runtime compile-service extension into driver" OFF)
+ # Packages
+ option(PACKAGE_ASYNC "async package" ON)
+ option(PACKAGE_COMPRESS "compress package" ON)
+@@ -894,7 +894,10 @@ else ()
+     target_link_libraries(lpcprj PRIVATE bcrypt)
+   endif ()
+ 
+-  add_executable(lpccp "extensions/compile_service/main_lpccp.cc")
++  add_executable(lpccp
++    "extensions/compile_service/main_lpccp.cc"
++    "extensions/compile_service/compile_service_transport.cc"
++    )
+   if (NOT WIN32)
+     target_link_libraries(lpccp PRIVATE Threads::Threads)
+   endif ()
+diff --git a/src/extensions/compile_service/CMakeLists.txt b/src/extensions/compile_service/CMakeLists.txt
+index 8b20cf8d..6a9554fd 100644
+--- a/src/extensions/compile_service/CMakeLists.txt
++++ b/src/extensions/compile_service/CMakeLists.txt
+@@ -1,6 +1,8 @@
+ add_library(fluffos_compile_service STATIC
+         "compile_service.cc"
+         "compile_service.h"
++        "compile_service_transport.cc"
++        "compile_service_transport.h"
+         "compile_service_client.h"
+         "compile_service_protocol.h"
+         "runtime_compile_request.cc"
+diff --git a/src/extensions/compile_service/compile_service.cc b/src/extensions/compile_service/compile_service.cc
+index e95253c5..1a82428f 100644
+--- a/src/extensions/compile_service/compile_service.cc
++++ b/src/extensions/compile_service/compile_service.cc
+@@ -10,14 +10,11 @@
+ #include <string>
+ #include <thread>
+ 
+-#ifdef _WIN32
+-#include <windows.h>
+-#include <sddl.h>
+-#endif
+ #include <nlohmann/json.hpp>
+ 
+ #include "backend.h"
+ #include "extensions/compile_service/compile_service_protocol.h"
++#include "extensions/compile_service/compile_service_transport.h"
+ #include "extensions/compile_service/runtime_compile_request.h"
+ 
+ namespace {
+@@ -28,14 +25,11 @@ std::thread g_server_thread;
+ std::mutex g_client_threads_mutex;
+ std::vector<std::thread> g_client_threads;
+ std::string g_service_id;
+-std::string g_pipe_name;
+-std::atomic<unsigned long> g_last_pipe_error{0};
++std::string g_endpoint;
+ std::mutex g_queue_mutex;
+-#ifdef _WIN32
+ std::mutex g_pipe_ready_mutex;
+ std::condition_variable g_pipe_ready_cv;
+ bool g_pipe_ready = false;
+-#endif
+ 
+ struct PendingRequest {
+   compile_service::CompileServiceRequest request;
+@@ -50,75 +44,6 @@ compile_service::RequestExecutor g_request_executor = compile_service::execute_c
+ 
+ constexpr auto kQueueTimeout = std::chrono::seconds(5);
+ constexpr int kQueueTimeoutMs = 5000;
+-#ifdef _WIN32
+-class PipeSecurityAttributes {
+- public:
+-  PipeSecurityAttributes() {
+-    HANDLE token = nullptr;
+-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+-      fail(GetLastError(), "OpenProcessToken");
+-      return;
+-    }
+-
+-    DWORD token_user_size = 0;
+-    GetTokenInformation(token, TokenUser, nullptr, 0, &token_user_size);
+-    const DWORD size_error = GetLastError();
+-    if (size_error != ERROR_INSUFFICIENT_BUFFER || token_user_size == 0) {
+-      CloseHandle(token);
+-      fail(size_error, "GetTokenInformation(size)");
+-      return;
+-    }
+-
+-    std::vector<unsigned char> token_user_buffer(token_user_size);
+-    if (!GetTokenInformation(token, TokenUser, token_user_buffer.data(), token_user_size, &token_user_size)) {
+-      const DWORD error = GetLastError();
+-      CloseHandle(token);
+-      fail(error, "GetTokenInformation");
+-      return;
+-    }
+-    CloseHandle(token);
+-
+-    auto *token_user = reinterpret_cast<TOKEN_USER *>(token_user_buffer.data());
+-    LPSTR user_sid = nullptr;
+-    if (!ConvertSidToStringSidA(token_user->User.Sid, &user_sid)) {
+-      fail(GetLastError(), "ConvertSidToStringSidA");
+-      return;
+-    }
+-
+-    const std::string security_descriptor =
+-        "D:P(A;;GA;;;" + std::string(user_sid) + ")(A;;GA;;;SY)(A;;GA;;;BA)";
+-    LocalFree(user_sid);
+-    if (!ConvertStringSecurityDescriptorToSecurityDescriptorA(
+-            security_descriptor.c_str(), SDDL_REVISION_1, &descriptor_, nullptr)) {
+-      fail(GetLastError(), "ConvertStringSecurityDescriptorToSecurityDescriptorA");
+-      return;
+-    }
+-
+-    attributes_.nLength = sizeof(attributes_);
+-    attributes_.lpSecurityDescriptor = descriptor_;
+-    attributes_.bInheritHandle = FALSE;
+-  }
+-
+-  ~PipeSecurityAttributes() {
+-    if (descriptor_ != nullptr) {
+-      LocalFree(descriptor_);
+-    }
+-  }
+-
+-  bool valid() const { return descriptor_ != nullptr; }
+-  SECURITY_ATTRIBUTES *get() { return &attributes_; }
+-
+- private:
+-  void fail(DWORD error, const char *operation) {
+-    g_last_pipe_error = error;
+-    debug_message("compile_service: %s failed while restricting pipe to current user (win32=%lu)\n",
+-                  operation, error);
+-  }
+-
+-  SECURITY_ATTRIBUTES attributes_{};
+-  PSECURITY_DESCRIPTOR descriptor_ = nullptr;
+-};
+-#endif  // _WIN32
+ 
+ std::string compile_request_kind_from_target(std::string_view target) {
+   if (!target.empty() && (target.back() == '/' || target.back() == '\\')) {
+@@ -229,72 +154,57 @@ void fail_queued_requests() {
+   }
+ }
+ 
+-#ifdef _WIN32
+-void handle_client(HANDLE pipe) {
++void handle_client(compile_service::TransportConnection connection) {
+   std::string request_text;
+-  char buffer[4096];
+-  DWORD bytes_read = 0;
+-  while (ReadFile(pipe, buffer, sizeof buffer, &bytes_read, nullptr) && bytes_read > 0) {
+-    request_text.append(buffer, buffer + bytes_read);
+-    auto pos = request_text.find('\n');
+-    if (pos != std::string::npos) {
+-      request_text.resize(pos);
+-      break;
+-    }
++  std::string error;
++  if (!connection.read_line(&request_text, &error) || request_text.empty() || g_stopping.load()) {
++    return;
+   }
+-
+-  if (!request_text.empty() && !g_stopping.load()) {
++  try {
+     auto request = nlohmann::json::parse(request_text).get<compile_service::CompileServiceRequest>();
+     auto response = dispatch_compile_service_request(request);
+-    auto payload = nlohmann::json(response).dump() + "\n";
+-    DWORD bytes_written = 0;
+-    WriteFile(pipe, payload.data(), static_cast<DWORD>(payload.size()), &bytes_written, nullptr);
+-    FlushFileBuffers(pipe);
++    connection.write_line(nlohmann::json(response).dump(), &error);
++  } catch (const std::exception &exception) {
++    debug_message("compile_service: invalid request: %s\n", exception.what());
+   }
+-
+-  DisconnectNamedPipe(pipe);
+-  CloseHandle(pipe);
+ }
+ 
+ void service_loop() {
+-  debug_message("compile_service: service loop starting for %s\n", g_pipe_name.c_str());
+-  PipeSecurityAttributes pipe_security;
+-  if (!pipe_security.valid()) {
+-    g_pipe_ready_cv.notify_all();
+-    return;
+-  }
+-  while (!g_stopping.load()) {
+-    HANDLE pipe =
+-        CreateNamedPipeA(g_pipe_name.c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+-                         PIPE_UNLIMITED_INSTANCES, 64 * 1024, 64 * 1024, 0, pipe_security.get());
+-    if (pipe == INVALID_HANDLE_VALUE) {
+-      g_last_pipe_error = GetLastError();
+-      debug_message("compile_service: CreateNamedPipeA failed for %s (win32=%lu)\n", g_pipe_name.c_str(),
+-                    g_last_pipe_error.load());
+-      g_pipe_ready_cv.notify_all();
+-      return;
+-    }
++  debug_message("compile_service: service loop starting for %s\n", g_endpoint.c_str());
++  std::string error;
++  auto server = compile_service::TransportServer::bind(g_endpoint, &error);
++  if (!server.has_value()) {
++    debug_message("compile_service: transport setup failed for %s: %s\n", g_endpoint.c_str(),
++                  error.c_str());
+     {
+       std::lock_guard<std::mutex> lock(g_pipe_ready_mutex);
+-      g_pipe_ready = true;
++      g_pipe_ready = false;
+     }
+     g_pipe_ready_cv.notify_all();
+-    debug_message("compile_service: waiting for client on %s\n", g_pipe_name.c_str());
+-
+-    BOOL connected = ConnectNamedPipe(pipe, nullptr) ? TRUE : (GetLastError() == ERROR_PIPE_CONNECTED);
+-    if (!connected) {
+-      g_last_pipe_error = GetLastError();
+-      debug_message("compile_service: ConnectNamedPipe failed for %s (win32=%lu)\n", g_pipe_name.c_str(),
+-                    g_last_pipe_error.load());
+-      CloseHandle(pipe);
++    return;
++  }
++  {
++    std::lock_guard<std::mutex> lock(g_pipe_ready_mutex);
++    g_pipe_ready = true;
++  }
++  g_pipe_ready_cv.notify_all();
++
++  while (!g_stopping.load()) {
++    auto connection = server->accept(&error);
++    if (!connection.has_value()) {
++      if (!g_stopping.load()) {
++        debug_message("compile_service: transport accept failed for %s: %s\n", g_endpoint.c_str(),
++                      error.c_str());
++      }
+       continue;
+     }
+-    debug_message("compile_service: client connected on %s\n", g_pipe_name.c_str());
++    debug_message("compile_service: client connected on %s\n", g_endpoint.c_str());
+     std::lock_guard<std::mutex> lock(g_client_threads_mutex);
+-    g_client_threads.emplace_back([pipe] { handle_client(pipe); });
++    g_client_threads.emplace_back([connection = std::move(*connection)]() mutable {
++      handle_client(std::move(connection));
++    });
+   }
+ }
+-#endif  // _WIN32
+ 
+ }  // namespace
+ 
+@@ -304,12 +214,10 @@ bool start_compile_service(std::string_view config_path) {
+   }
+ 
+   g_service_id = compile_service::make_compile_service_id(config_path);
+-  g_pipe_name = compile_service::make_compile_service_pipe_name(g_service_id);
+-  debug_message("compile_service: starting id=%s pipe=%s\n", g_service_id.c_str(), g_pipe_name.c_str());
++  g_endpoint = compile_service::make_compile_service_endpoint(g_service_id);
++  debug_message("compile_service: starting id=%s endpoint=%s\n", g_service_id.c_str(), g_endpoint.c_str());
+   g_stopping = false;
+   g_running = true;
+-#ifdef _WIN32
+-  g_last_pipe_error = 0;
+   {
+     std::lock_guard<std::mutex> lock(g_pipe_ready_mutex);
+     g_pipe_ready = false;
+@@ -317,16 +225,14 @@ bool start_compile_service(std::string_view config_path) {
+   g_server_thread = std::thread(service_loop);
+   std::unique_lock<std::mutex> lock(g_pipe_ready_mutex);
+   const bool ready = g_pipe_ready_cv.wait_for(lock, std::chrono::seconds(1), [] {
+-    return g_pipe_ready || g_last_pipe_error.load() != 0;
++    return g_pipe_ready || g_stopping.load();
+   });
+   if (!ready || !g_pipe_ready) {
+     lock.unlock();
+-    debug_message("compile_service: pipe was not ready within one second (win32=%lu)\n",
+-                  g_last_pipe_error.load());
++    debug_message("compile_service: transport was not ready within one second\n");
+     stop_compile_service();
+     return false;
+   }
+-#endif
+   return true;
+ }
+ 
+@@ -337,13 +243,7 @@ void stop_compile_service() {
+ 
+   g_stopping = true;
+   fail_queued_requests();
+-#ifdef _WIN32
+-  HANDLE pipe =
+-      CreateFileA(g_pipe_name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+-  if (pipe != INVALID_HANDLE_VALUE) {
+-    CloseHandle(pipe);
+-  }
+-#endif
++  compile_service::TransportServer::wake(g_endpoint);
+ 
+   if (g_server_thread.joinable()) {
+     g_server_thread.join();
+@@ -358,12 +258,10 @@ void stop_compile_service() {
+     g_client_threads.clear();
+   }
+   g_running = false;
+-#ifdef _WIN32
+   {
+     std::lock_guard<std::mutex> lock(g_pipe_ready_mutex);
+     g_pipe_ready = false;
+   }
+-#endif
+ }
+ 
+ bool compile_service_running() { return g_running.load(); }
+diff --git a/src/extensions/compile_service/compile_service_protocol.h b/src/extensions/compile_service/compile_service_protocol.h
+index 44a0b6b2..410503af 100644
+--- a/src/extensions/compile_service/compile_service_protocol.h
++++ b/src/extensions/compile_service/compile_service_protocol.h
+@@ -3,6 +3,7 @@
+ 
+ #include <algorithm>
+ #include <cctype>
++#include <cstdlib>
+ #include <cstdint>
+ #include <filesystem>
+ #include <iomanip>
+@@ -13,6 +14,10 @@
+ #include <string_view>
+ #include <vector>
+ 
++#ifndef _WIN32
++#include <unistd.h>
++#endif
++
+ namespace compile_service {
+ 
+ struct CompileServiceDiagnostic {
+@@ -173,8 +178,24 @@ inline std::string make_compile_service_id(std::string_view config_path) {
+   return to_hex_64(fnv1a_64(normalize_compile_service_path(config_path)));
+ }
+ 
+-inline std::string make_compile_service_pipe_name(std::string_view id) {
++inline std::string make_compile_service_endpoint(std::string_view id) {
++#ifdef _WIN32
+   return std::string("\\\\.\\pipe\\fluffos-lpccp-") + std::string(id);
++#else
++  std::filesystem::path root;
++  if (const char *runtime = std::getenv("XDG_RUNTIME_DIR"); runtime != nullptr && *runtime != '\0') {
++    root = runtime;
++  } else {
++    root = std::filesystem::temp_directory_path();
++  }
++  root /= "fluffos-lpccp-" + std::to_string(static_cast<unsigned long long>(geteuid()));
++  return (root / (std::string(id) + ".sock")).string();
++#endif
++}
++
++// Kept as a source-compatible alias for existing callers and policy fixtures.
++inline std::string make_compile_service_pipe_name(std::string_view id) {
++  return make_compile_service_endpoint(id);
+ }
+ 
+ }  // namespace compile_service
+diff --git a/src/extensions/compile_service/compile_service_transport.cc b/src/extensions/compile_service/compile_service_transport.cc
+new file mode 100644
+index 00000000..48a856f6
+--- /dev/null
++++ b/src/extensions/compile_service/compile_service_transport.cc
+@@ -0,0 +1,484 @@
++#include "extensions/compile_service/compile_service_transport.h"
++
++#include <algorithm>
++#include <chrono>
++#include <cstring>
++#include <filesystem>
++#include <thread>
++#include <vector>
++
++#ifdef _WIN32
++#include <windows.h>
++#include <sddl.h>
++#else
++#include <cerrno>
++#include <fcntl.h>
++#include <sys/socket.h>
++#include <sys/stat.h>
++#include <sys/types.h>
++#include <sys/un.h>
++#include <unistd.h>
++#endif
++
++namespace compile_service {
++namespace {
++
++constexpr size_t kMaxLineBytes = 256 * 1024;
++
++std::string system_error_message(const char *operation, int error) {
++  return std::string(operation) + " failed (error=" + std::to_string(error) + ")";
++}
++
++#ifdef _WIN32
++constexpr std::uintptr_t kInvalidHandle = static_cast<std::uintptr_t>(-1);
++
++class PipeSecurityAttributes {
++ public:
++  PipeSecurityAttributes() {
++    HANDLE token = nullptr;
++    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
++      return;
++    }
++
++    DWORD token_user_size = 0;
++    GetTokenInformation(token, TokenUser, nullptr, 0, &token_user_size);
++    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || token_user_size == 0) {
++      CloseHandle(token);
++      return;
++    }
++    std::vector<unsigned char> token_user_buffer(token_user_size);
++    if (!GetTokenInformation(token, TokenUser, token_user_buffer.data(), token_user_size,
++                             &token_user_size)) {
++      CloseHandle(token);
++      return;
++    }
++    CloseHandle(token);
++
++    auto *token_user = reinterpret_cast<TOKEN_USER *>(token_user_buffer.data());
++    LPSTR user_sid = nullptr;
++    if (!ConvertSidToStringSidA(token_user->User.Sid, &user_sid)) {
++      return;
++    }
++    const std::string descriptor =
++        "D:P(A;;GA;;;" + std::string(user_sid) + ")(A;;GA;;;SY)(A;;GA;;;BA)";
++    LocalFree(user_sid);
++    if (!ConvertStringSecurityDescriptorToSecurityDescriptorA(
++            descriptor.c_str(), SDDL_REVISION_1, &descriptor_, nullptr)) {
++      return;
++    }
++    attributes_.nLength = sizeof(attributes_);
++    attributes_.lpSecurityDescriptor = descriptor_;
++    attributes_.bInheritHandle = FALSE;
++  }
++
++  ~PipeSecurityAttributes() {
++    if (descriptor_ != nullptr) {
++      LocalFree(descriptor_);
++    }
++  }
++
++  bool valid() const { return descriptor_ != nullptr; }
++  SECURITY_ATTRIBUTES *get() { return &attributes_; }
++
++ private:
++  SECURITY_ATTRIBUTES attributes_{};
++  PSECURITY_DESCRIPTOR descriptor_ = nullptr;
++};
++
++HANDLE as_handle(std::uintptr_t value) { return reinterpret_cast<HANDLE>(value); }
++std::uintptr_t as_native(HANDLE value) { return reinterpret_cast<std::uintptr_t>(value); }
++#else
++constexpr std::uintptr_t kInvalidHandle = static_cast<std::uintptr_t>(-1);
++
++int as_fd(std::uintptr_t value) { return static_cast<int>(value); }
++std::uintptr_t as_native(int value) { return static_cast<std::uintptr_t>(value); }
++
++bool owned_socket_path(const std::string &endpoint) {
++  struct stat info {};
++  if (lstat(endpoint.c_str(), &info) != 0) {
++    return errno == ENOENT;
++  }
++  return S_ISSOCK(info.st_mode) && info.st_uid == geteuid();
++}
++
++void remove_socket(const std::string &endpoint) {
++  if (owned_socket_path(endpoint)) {
++    unlink(endpoint.c_str());
++  }
++}
++
++bool set_private_directory(const std::filesystem::path &directory, std::string *error) {
++  std::error_code ec;
++  std::filesystem::create_directories(directory, ec);
++  if (ec) {
++    if (error != nullptr) {
++      *error = "create runtime directory failed: " + ec.message();
++    }
++    return false;
++  }
++  std::filesystem::permissions(directory, std::filesystem::perms::owner_all,
++                               std::filesystem::perm_options::replace, ec);
++  if (ec) {
++    if (error != nullptr) {
++      *error = "restrict runtime directory failed: " + ec.message();
++    }
++    return false;
++  }
++  return true;
++}
++#endif
++
++}  // namespace
++
++TransportConnection::TransportConnection(std::uintptr_t native_handle)
++    : native_handle_(native_handle) {}
++
++TransportConnection::TransportConnection(TransportConnection &&other) noexcept
++    : native_handle_(other.native_handle_) {
++  other.native_handle_ = kInvalidHandle;
++}
++
++TransportConnection &TransportConnection::operator=(TransportConnection &&other) noexcept {
++  if (this != &other) {
++    close();
++    native_handle_ = other.native_handle_;
++    other.native_handle_ = kInvalidHandle;
++  }
++  return *this;
++}
++
++TransportConnection::~TransportConnection() { close(); }
++
++bool TransportConnection::valid() const { return native_handle_ != kInvalidHandle; }
++
++std::optional<TransportConnection> TransportConnection::connect(
++    std::string_view endpoint, std::chrono::milliseconds timeout, std::string *error) {
++  const auto deadline = std::chrono::steady_clock::now() + timeout;
++  auto retry = std::chrono::milliseconds(25);
++  while (std::chrono::steady_clock::now() < deadline) {
++#ifdef _WIN32
++    HANDLE pipe = CreateFileA(std::string(endpoint).c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
++                              OPEN_EXISTING, 0, nullptr);
++    if (pipe != INVALID_HANDLE_VALUE) {
++      return TransportConnection(as_native(pipe));
++    }
++    const auto error_code = GetLastError();
++    if (error_code == ERROR_PIPE_BUSY) {
++      WaitNamedPipeA(std::string(endpoint).c_str(), static_cast<DWORD>(retry.count()));
++    }
++#else
++    const int socket_fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
++    if (socket_fd >= 0) {
++      sockaddr_un address{};
++      address.sun_family = AF_UNIX;
++      if (endpoint.size() < sizeof(address.sun_path)) {
++        std::strncpy(address.sun_path, endpoint.data(), sizeof(address.sun_path) - 1);
++        if (::connect(socket_fd, reinterpret_cast<const sockaddr *>(&address), sizeof(address)) == 0) {
++          return TransportConnection(as_native(socket_fd));
++        }
++      }
++      const auto error_code = errno;
++      ::close(socket_fd);
++      if (error_code != ENOENT && error_code != ECONNREFUSED && error_code != EINTR) {
++        if (error != nullptr) {
++          *error = system_error_message("connect", error_code);
++        }
++        return std::nullopt;
++      }
++    }
++#endif
++    std::this_thread::sleep_for(retry);
++    retry = std::min(retry * 2, std::chrono::milliseconds(250));
++  }
++  if (error != nullptr) {
++    *error = "transport connection timed out";
++  }
++  return std::nullopt;
++}
++
++bool TransportConnection::read_line(std::string *line, std::string *error) {
++  if (!valid() || line == nullptr) {
++    if (error != nullptr) {
++      *error = "invalid transport connection";
++    }
++    return false;
++  }
++  line->clear();
++  char buffer[4096];
++  while (line->size() <= kMaxLineBytes) {
++#ifdef _WIN32
++    DWORD bytes_read = 0;
++    if (!ReadFile(as_handle(native_handle_), buffer, sizeof(buffer), &bytes_read, nullptr)) {
++      if (error != nullptr) {
++        *error = system_error_message("ReadFile", static_cast<int>(GetLastError()));
++      }
++      return false;
++    }
++    if (bytes_read == 0) {
++      break;
++    }
++    line->append(buffer, buffer + bytes_read);
++#else
++    const auto bytes_read = ::read(as_fd(native_handle_), buffer, sizeof(buffer));
++    if (bytes_read < 0) {
++      if (errno == EINTR) {
++        continue;
++      }
++      if (error != nullptr) {
++        *error = system_error_message("read", errno);
++      }
++      return false;
++    }
++    if (bytes_read == 0) {
++      break;
++    }
++    line->append(buffer, buffer + bytes_read);
++#endif
++    const auto newline = line->find('\n');
++    if (newline != std::string::npos) {
++      line->resize(newline);
++      return true;
++    }
++  }
++  if (error != nullptr) {
++    *error = line->size() > kMaxLineBytes ? "transport request exceeds size limit"
++                                          : "transport closed before newline";
++  }
++  return false;
++}
++
++bool TransportConnection::write_line(std::string_view line, std::string *error) {
++  if (!valid()) {
++    if (error != nullptr) {
++      *error = "invalid transport connection";
++    }
++    return false;
++  }
++  std::string payload(line);
++  if (payload.empty() || payload.back() != '\n') {
++    payload.push_back('\n');
++  }
++  size_t offset = 0;
++  while (offset < payload.size()) {
++#ifdef _WIN32
++    DWORD written = 0;
++    if (!WriteFile(as_handle(native_handle_), payload.data() + offset,
++                   static_cast<DWORD>(payload.size() - offset), &written, nullptr)) {
++      if (error != nullptr) {
++        *error = system_error_message("WriteFile", static_cast<int>(GetLastError()));
++      }
++      return false;
++    }
++#else
++    const auto written = ::write(as_fd(native_handle_), payload.data() + offset,
++                                 payload.size() - offset);
++    if (written < 0) {
++      if (errno == EINTR) {
++        continue;
++      }
++      if (error != nullptr) {
++        *error = system_error_message("write", errno);
++      }
++      return false;
++    }
++#endif
++    if (written == 0) {
++      if (error != nullptr) {
++        *error = "transport wrote zero bytes";
++      }
++      return false;
++    }
++    offset += written;
++  }
++  return true;
++}
++
++void TransportConnection::close() {
++  if (!valid()) {
++    return;
++  }
++#ifdef _WIN32
++  CloseHandle(as_handle(native_handle_));
++#else
++  ::close(as_fd(native_handle_));
++#endif
++  native_handle_ = kInvalidHandle;
++}
++
++TransportServer::TransportServer(std::string endpoint) : endpoint_(std::move(endpoint)) {}
++
++TransportServer::TransportServer(TransportServer &&other) noexcept
++    : endpoint_(std::move(other.endpoint_)), native_handle_(other.native_handle_) {
++  other.native_handle_ = kInvalidHandle;
++}
++
++TransportServer &TransportServer::operator=(TransportServer &&other) noexcept {
++  if (this != &other) {
++    close();
++    endpoint_ = std::move(other.endpoint_);
++    native_handle_ = other.native_handle_;
++    other.native_handle_ = kInvalidHandle;
++  }
++  return *this;
++}
++
++TransportServer::~TransportServer() { close(); }
++
++std::optional<TransportServer> TransportServer::bind(std::string endpoint, std::string *error) {
++  TransportServer server(std::move(endpoint));
++  if (!server.create_listener(error)) {
++    return std::nullopt;
++  }
++  return server;
++}
++
++bool TransportServer::create_listener(std::string *error) {
++#ifdef _WIN32
++  PipeSecurityAttributes security;
++  if (!security.valid()) {
++    if (error != nullptr) {
++      *error = "could not build named pipe security descriptor";
++    }
++    return false;
++  }
++  HANDLE pipe = CreateNamedPipeA(endpoint_.c_str(), PIPE_ACCESS_DUPLEX,
++                                 PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
++                                 PIPE_UNLIMITED_INSTANCES, 64 * 1024, 64 * 1024, 0,
++                                 security.get());
++  if (pipe == INVALID_HANDLE_VALUE) {
++    if (error != nullptr) {
++      *error = system_error_message("CreateNamedPipeA", static_cast<int>(GetLastError()));
++    }
++    return false;
++  }
++  native_handle_ = as_native(pipe);
++  return true;
++#else
++  const std::filesystem::path endpoint(endpoint_);
++  if (!set_private_directory(endpoint.parent_path(), error)) {
++    return false;
++  }
++  remove_socket(endpoint_);
++  if (!owned_socket_path(endpoint_)) {
++    if (error != nullptr) {
++      *error = "refusing to replace an existing compile service endpoint";
++    }
++    return false;
++  }
++  const int socket_fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
++  if (socket_fd < 0) {
++    if (error != nullptr) {
++      *error = system_error_message("socket", errno);
++    }
++    return false;
++  }
++  sockaddr_un address{};
++  address.sun_family = AF_UNIX;
++  if (endpoint_.size() >= sizeof(address.sun_path)) {
++    ::close(socket_fd);
++    if (error != nullptr) {
++      *error = "compile service endpoint path is too long";
++    }
++    return false;
++  }
++  std::strncpy(address.sun_path, endpoint_.c_str(), sizeof(address.sun_path) - 1);
++  if (::bind(socket_fd, reinterpret_cast<const sockaddr *>(&address), sizeof(address)) != 0
++      || ::chmod(endpoint_.c_str(), S_IRUSR | S_IWUSR) != 0
++      || ::listen(socket_fd, SOMAXCONN) != 0) {
++    const int error_code = errno;
++    ::close(socket_fd);
++    unlink(endpoint_.c_str());
++    if (error != nullptr) {
++      *error = system_error_message("bind compile service socket", error_code);
++    }
++    return false;
++  }
++  native_handle_ = as_native(socket_fd);
++  return true;
++#endif
++}
++
++std::optional<TransportConnection> TransportServer::accept(std::string *error) {
++  if (native_handle_ == kInvalidHandle) {
++    if (error != nullptr) {
++      *error = "transport server is closed";
++    }
++    return std::nullopt;
++  }
++#ifdef _WIN32
++  HANDLE current = as_handle(native_handle_);
++  const BOOL connected = ConnectNamedPipe(current, nullptr)
++      ? TRUE
++      : (GetLastError() == ERROR_PIPE_CONNECTED);
++  if (!connected) {
++    if (error != nullptr) {
++      *error = system_error_message("ConnectNamedPipe", static_cast<int>(GetLastError()));
++    }
++    CloseHandle(current);
++    native_handle_ = kInvalidHandle;
++    return std::nullopt;
++  }
++  native_handle_ = kInvalidHandle;
++  std::string next_error;
++  if (!create_listener(&next_error)) {
++    CloseHandle(current);
++    if (error != nullptr) {
++      *error = next_error;
++    }
++    return std::nullopt;
++  }
++  return TransportConnection(as_native(current));
++#else
++  const int accepted = ::accept(as_fd(native_handle_), nullptr, nullptr);
++  if (accepted < 0) {
++    if (errno == EINTR || errno == EBADF || errno == EINVAL) {
++      return std::nullopt;
++    }
++    if (error != nullptr) {
++      *error = system_error_message("accept", errno);
++    }
++    return std::nullopt;
++  }
++  return TransportConnection(as_native(accepted));
++#endif
++}
++
++void TransportServer::close() {
++  if (native_handle_ != kInvalidHandle) {
++#ifdef _WIN32
++    CloseHandle(as_handle(native_handle_));
++#else
++    ::close(as_fd(native_handle_));
++#endif
++    native_handle_ = kInvalidHandle;
++  }
++#ifndef _WIN32
++  if (!endpoint_.empty()) {
++    remove_socket(endpoint_);
++  }
++#endif
++}
++
++void TransportServer::wake(std::string_view endpoint) {
++#ifdef _WIN32
++  HANDLE pipe = CreateFileA(std::string(endpoint).c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
++                            OPEN_EXISTING, 0, nullptr);
++  if (pipe != INVALID_HANDLE_VALUE) {
++    CloseHandle(pipe);
++  }
++#else
++  const int socket_fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
++  if (socket_fd < 0) {
++    return;
++  }
++  sockaddr_un address{};
++  address.sun_family = AF_UNIX;
++  if (endpoint.size() < sizeof(address.sun_path)) {
++    std::strncpy(address.sun_path, endpoint.data(), sizeof(address.sun_path) - 1);
++    ::connect(socket_fd, reinterpret_cast<const sockaddr *>(&address), sizeof(address));
++  }
++  ::close(socket_fd);
++#endif
++}
++
++}  // namespace compile_service
+diff --git a/src/extensions/compile_service/compile_service_transport.h b/src/extensions/compile_service/compile_service_transport.h
+new file mode 100644
+index 00000000..25a0518e
+--- /dev/null
++++ b/src/extensions/compile_service/compile_service_transport.h
+@@ -0,0 +1,63 @@
++#ifndef EXTENSIONS_COMPILE_SERVICE_COMPILE_SERVICE_TRANSPORT_H_
++#define EXTENSIONS_COMPILE_SERVICE_COMPILE_SERVICE_TRANSPORT_H_
++
++#include <chrono>
++#include <cstdint>
++#include <optional>
++#include <string>
++#include <string_view>
++
++namespace compile_service {
++
++// The compile-service wire protocol is newline-delimited JSON.  This layer only
++// owns the local byte transport so the protocol and request executor stay
++// identical on Windows and Unix-like systems.
++class TransportConnection {
++ public:
++  TransportConnection() = default;
++  explicit TransportConnection(std::uintptr_t native_handle);
++  TransportConnection(const TransportConnection &) = delete;
++  TransportConnection &operator=(const TransportConnection &) = delete;
++  TransportConnection(TransportConnection &&other) noexcept;
++  TransportConnection &operator=(TransportConnection &&other) noexcept;
++  ~TransportConnection();
++
++  bool valid() const;
++  static std::optional<TransportConnection> connect(std::string_view endpoint,
++                                                    std::chrono::milliseconds timeout,
++                                                    std::string *error);
++  bool read_line(std::string *line, std::string *error);
++  bool write_line(std::string_view line, std::string *error);
++  void close();
++
++ private:
++  static constexpr std::uintptr_t kInvalidHandle = static_cast<std::uintptr_t>(-1);
++  std::uintptr_t native_handle_ = kInvalidHandle;
++};
++
++class TransportServer {
++ public:
++  TransportServer() = default;
++  TransportServer(const TransportServer &) = delete;
++  TransportServer &operator=(const TransportServer &) = delete;
++  TransportServer(TransportServer &&other) noexcept;
++  TransportServer &operator=(TransportServer &&other) noexcept;
++  ~TransportServer();
++
++  static std::optional<TransportServer> bind(std::string endpoint, std::string *error);
++  std::optional<TransportConnection> accept(std::string *error);
++  void close();
++  static void wake(std::string_view endpoint);
++
++ private:
++  explicit TransportServer(std::string endpoint);
++  bool create_listener(std::string *error);
++
++  static constexpr std::uintptr_t kInvalidHandle = static_cast<std::uintptr_t>(-1);
++  std::string endpoint_;
++  std::uintptr_t native_handle_ = kInvalidHandle;
++};
++
++}  // namespace compile_service
++
++#endif  // EXTENSIONS_COMPILE_SERVICE_COMPILE_SERVICE_TRANSPORT_H_
+diff --git a/src/extensions/compile_service/main_lpccp.cc b/src/extensions/compile_service/main_lpccp.cc
+index 9a859f5d..9eaba501 100644
+--- a/src/extensions/compile_service/main_lpccp.cc
++++ b/src/extensions/compile_service/main_lpccp.cc
+@@ -1,18 +1,16 @@
+ #include "base/std.h"
+ 
+-#include <algorithm>
+ #include <chrono>
+ #include <iostream>
+ #include <string>
+-#include <thread>
+-#include <utility>
++#include <string_view>
+ #include <vector>
+ 
+ #include "extensions/compile_service/compile_service_client.h"
+ #include "extensions/compile_service/compile_service_protocol.h"
++#include "extensions/compile_service/compile_service_transport.h"
+ 
+ #ifdef _WIN32
+-#include <windows.h>
+ #include "extensions/compile_service/local_debug.h"
+ #endif
+ 
+@@ -21,7 +19,6 @@ void print_usage() {
+   std::cerr << compile_service::format_compile_service_usage();
+ }
+ 
+-#ifdef _WIN32
+ std::string compile_kind_from_target(std::string_view target) {
+   if (!target.empty() && (target.back() == '/' || target.back() == '\\')) {
+     return "directory";
+@@ -33,55 +30,16 @@ std::string compile_kind_from_target(std::string_view target) {
+   return "file";
+ }
+ 
+-struct PipeOpenResult {
+-  HANDLE pipe = INVALID_HANDLE_VALUE;
+-  DWORD error = 0;
+-  bool timed_out = false;
+-  bool saw_busy = false;
+-};
+-
+-PipeOpenResult open_pipe_with_retry(const std::string &pipe_name) {
+-  PipeOpenResult result;
+-  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+-  DWORD wait_ms = 25;
+-
+-  while (std::chrono::steady_clock::now() < deadline) {
+-    result.pipe =
+-        CreateFileA(pipe_name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+-    if (result.pipe != INVALID_HANDLE_VALUE) {
+-      result.error = 0;
+-      return result;
+-    }
+-
+-    result.error = GetLastError();
+-    if (result.error == ERROR_PIPE_BUSY) {
+-      result.saw_busy = true;
+-      WaitNamedPipeA(pipe_name.c_str(), wait_ms);
+-    } else if (result.error != ERROR_FILE_NOT_FOUND && result.error != ERROR_PATH_NOT_FOUND) {
+-      std::this_thread::sleep_for(std::chrono::milliseconds(wait_ms));
+-    } else {
+-      std::this_thread::sleep_for(std::chrono::milliseconds(wait_ms));
+-    }
+-    wait_ms = std::min<DWORD>(wait_ms * 2, 250);
+-  }
+-
+-  result.timed_out = true;
+-  return result;
+-}
+-
+ int print_client_failure(const compile_service::ParsedCompileServiceClientArgs &args,
+-                         const std::string &pipe_name,
++                         const std::string &endpoint,
+                          std::string_view reason,
+-                         std::string message,
+-                         unsigned long error_code) {
++                         std::string message) {
+   auto response = compile_service::build_client_failure_response(
+-      compile_kind_from_target(args.target), args.target, pipe_name, "connect", reason,
+-      std::move(message), error_code);
++      compile_kind_from_target(args.target), args.target, endpoint, "connect", reason,
++      std::move(message), 0);
+   std::cout << nlohmann::json(response).dump(2) << '\n';
+   return 2;
+ }
+-#endif
+-
+ }  // namespace
+ 
+ int main(int argc, char **argv) {
+@@ -103,63 +61,34 @@ int main(int argc, char **argv) {
+ #else
+       compile_service::make_compile_service_id(args.config_or_id);
+ #endif
+-  const auto pipe_name = compile_service::make_compile_service_pipe_name(id);
++  const auto endpoint = compile_service::make_compile_service_endpoint(id);
+   auto request = compile_service::CompileServiceRequest{};
+   request.op = args.op;
+   request.target = args.target;
+   request.mode = args.mode;
+ 
+-#ifdef _WIN32
+-  auto open_result = open_pipe_with_retry(pipe_name);
+-  HANDLE pipe = open_result.pipe;
+-  if (pipe == INVALID_HANDLE_VALUE) {
+-    auto final_error = open_result.error ? open_result.error : GetLastError();
+-    auto reason = open_result.saw_busy ? "service_busy"
+-                                       : (final_error == ERROR_SEM_TIMEOUT ? "timeout"
+-                                                                           : "pipe_connect_failed");
+-    auto message = compile_service::format_compile_service_connect_error(
+-        pipe_name, final_error);
+-    return print_client_failure(args, pipe_name, reason, message, final_error);
++  std::string error;
++  auto connection = compile_service::TransportConnection::connect(
++      endpoint, std::chrono::seconds(5), &error);
++  if (!connection.has_value()) {
++    return print_client_failure(args, endpoint, "pipe_connect_failed",
++                                "Error: cannot connect to compile service endpoint " + endpoint +
++                                    (error.empty() ? std::string{} : ": " + error) + "\n");
+   }
+ 
+-  auto payload = nlohmann::json(request).dump() + "\n";
+-  DWORD bytes_written = 0;
+-  if (!WriteFile(pipe, payload.data(), static_cast<DWORD>(payload.size()), &bytes_written, nullptr)) {
+-    auto error = GetLastError();
+-    CloseHandle(pipe);
+-    return print_client_failure(args, pipe_name, "pipe_connect_failed",
+-                                "Error: failed to write compile service request to pipe " + pipe_name +
+-                                    " (win32=" + std::to_string(error) + ")\n",
+-                                error);
++  if (!connection->write_line(nlohmann::json(request).dump(), &error)) {
++    return print_client_failure(args, endpoint, "pipe_connect_failed",
++                                "Error: failed to write compile service request to endpoint " + endpoint +
++                                    ": " + error + "\n");
+   }
+ 
+   std::string response_text;
+-  char buffer[4096];
+-  DWORD bytes_read = 0;
+-  while (ReadFile(pipe, buffer, sizeof buffer, &bytes_read, nullptr) && bytes_read > 0) {
+-    response_text.append(buffer, buffer + bytes_read);
+-    auto pos = response_text.find('\n');
+-    if (pos != std::string::npos) {
+-      response_text.resize(pos);
+-      break;
+-    }
+-  }
+-  CloseHandle(pipe);
+-
+-  if (response_text.empty()) {
+-    return print_client_failure(args, pipe_name, "pipe_connect_failed",
+-                                "Error: compile service closed pipe without a response " + pipe_name + "\n",
+-                                0);
++  if (!connection->read_line(&response_text, &error) || response_text.empty()) {
++    return print_client_failure(args, endpoint, "pipe_connect_failed",
++                                "Error: compile service closed endpoint " + endpoint + ": " + error + "\n");
+   }
+ 
+   auto response_json = nlohmann::json::parse(response_text);
+   std::cout << response_json.dump(2) << '\n';
+-  if (response_json.value("ok", false)) {
+-    return 0;
+-  }
+-  return 1;
+-#else
+-  std::cerr << compile_service::format_compile_service_connect_error(pipe_name, 0);
+-  return 2;
+-#endif
++  return response_json.value("ok", false) ? 0 : 1;
+ }
+diff --git a/src/extensions/compile_service/test_compile_service.cc b/src/extensions/compile_service/test_compile_service.cc
+index 0d145c29..857647fd 100644
+--- a/src/extensions/compile_service/test_compile_service.cc
++++ b/src/extensions/compile_service/test_compile_service.cc
+@@ -20,6 +20,7 @@
+ #include "extensions/compile_service/compile_service.h"
+ #include "extensions/compile_service/compile_service_client.h"
+ #include "extensions/compile_service/compile_service_protocol.h"
++#include "extensions/compile_service/compile_service_transport.h"
+ #include "extensions/compile_service/runtime_compile_request.h"
+ 
+ namespace {
+@@ -224,7 +225,12 @@ TEST(CompileServiceProtocol, PipeNameIsDerivedFromId) {
+   auto id = make_compile_service_id("lpc_example_http/config.hell");
+   auto pipe_name = make_compile_service_pipe_name(id);
+ 
++#ifdef _WIN32
+   EXPECT_TRUE(pipe_name.rfind("\\\\.\\pipe\\fluffos-lpccp-", 0) == 0);
++#else
++  EXPECT_NE(pipe_name.find("fluffos-lpccp-"), std::string::npos);
++  EXPECT_TRUE(pipe_name.size() >= 5 && pipe_name.substr(pipe_name.size() - 5) == ".sock");
++#endif
+   EXPECT_NE(pipe_name.find(id), std::string::npos);
+ }
+ 
+@@ -788,4 +794,30 @@ TEST(CompileServiceTransport, ConcurrentPipeClientsCanBothReceiveResponses) {
+   EXPECT_TRUE(second_result->response->ok);
+ }
+ #endif
++
++#ifndef _WIN32
++TEST(CompileServiceTransport, UnixSocketRoundTripUsesTheSharedProtocol) {
++  CompileServiceTestGuard guard;
++  FakeExecutorState state;
++  g_fake_executor_state = &state;
++  set_compile_service_request_executor_for_testing(&fake_serializing_executor);
++
++  ASSERT_TRUE(start_compile_service("testsuite/etc/config.test"));
++  const auto endpoint = make_compile_service_pipe_name(compile_service_id());
++  auto connection = TransportConnection::connect(endpoint, std::chrono::seconds(2), nullptr);
++  ASSERT_TRUE(connection.has_value());
++
++  CompileServiceRequest request;
++  request.op = "compile";
++  request.target = "/queue/unix.c";
++  ASSERT_TRUE(connection->write_line(nlohmann::json(request).dump(), nullptr));
++  ASSERT_TRUE(process_one_request_within(std::chrono::seconds(2)));
++
++  std::string response_text;
++  ASSERT_TRUE(connection->read_line(&response_text, nullptr));
++  const auto response = nlohmann::json::parse(response_text).get<CompileServiceResponse>();
++  EXPECT_TRUE(response.ok);
++  EXPECT_EQ(response.target, "/queue/unix.c");
++}
++#endif
+ }  // namespace
