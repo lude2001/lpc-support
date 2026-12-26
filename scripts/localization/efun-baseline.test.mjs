@@ -59,10 +59,10 @@ test('committed baseline covers every current Efun and category', async () => {
     const expected = JSON.parse(await readFile(path.join(repositoryRoot,
         'tests', 'fixtures', 'localization', 'efun-baseline.json'), 'utf8'));
     const actual = await buildBaseline(path.join(repositoryRoot, 'config', 'efun-docs'));
-    assert.deepEqual(actual.counts, { documents: 413, categories: 23, signatures: 492, parameters: 738 });
+    assert.deepEqual(actual.counts, { documents: 413, categories: 23, signatures: 495, parameters: 745 });
     assert.deepEqual(compareBaselines(expected, actual), []);
-    assert.equal(actual.fieldCoverage.signatures.returnType, 454);
-    assert.equal(actual.fieldCoverage.parameters.type, 709);
+    assert.equal(actual.fieldCoverage.signatures.returnType, 457);
+    assert.equal(actual.fieldCoverage.parameters.type, 716);
     assert.equal(actual.fieldCoverage.parameters.optional, 187);
     assert.equal(actual.fieldCoverage.parameters.variadic, 35);
     // Existing source oddities are facts to retain, not an invitation to repair.
