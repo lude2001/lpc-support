@@ -202,7 +202,13 @@ jobs:
           path: fluffos
 
       - name: Apply maintained FluffOS Unix transport patch
-        run: git -C "$LPC_FLUFFOS_ROOT" apply "$GITHUB_WORKSPACE/.github/patches/fluffos-unix-compile-service.patch"
+        run: |
+          if git -C "$LPC_FLUFFOS_ROOT" apply --check "$GITHUB_WORKSPACE/.github/patches/fluffos-unix-compile-service.patch"; then
+            git -C "$LPC_FLUFFOS_ROOT" apply "$GITHUB_WORKSPACE/.github/patches/fluffos-unix-compile-service.patch"
+          else
+            test -f "$LPC_FLUFFOS_ROOT/src/extensions/compile_service/compile_service_transport.cc"
+            echo "Maintained FluffOS already contains the Unix compile-service transport"
+          fi
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
