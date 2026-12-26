@@ -42,12 +42,11 @@ VSIX 已经内置匹配平台的 Rust sidecar。Release 页面不需要再放一
 `*` Linux 和 macOS 的 compile-service MCP 已在原生 runner 上验证。运行时调试、编辑器附加
 以及已加载对象浏览仍是 Windows-only，不能因为 driver 已有 plain-TCP DAP 就提前标为跨平台。
 
-`0.64.3` Release 同时提供三个开发 runtime 包，分别对应 Windows x64、Linux x64 和 macOS Intel：
+`0.64.3` Release 提供 Windows x64 和 Linux x64 两个开发 runtime 包：
 
 ```text
 lpc-support-runtime-win32-x64-<version>.zip
 lpc-support-runtime-linux-x64-<version>.tar.gz
-lpc-support-runtime-darwin-x64-<version>.tar.gz
 ```
 
 runtime 包应同时包含匹配提交构建的 `driver`、`lpccp`、示例配置、README 和
@@ -55,9 +54,10 @@ SHA-256 文件。Windows 后续可以在同一版本增加用户目录安装程�
 隔离的目录，例如 `%LOCALAPPDATA%\\LPCFluffOS\\runtime\\<version>`。安装程序不应
 默认修改系统目录或全局 PATH，扩展通过项目配置引用实际路径。
 
-当前插件仓库 CI 的正式交付保证是六个平台 VSIX。三个开发 runtime 包由维护版 FluffOS
-仓库自己的原生 Release CI 生成，插件 Release 页面只提供统一下载入口。不能用 VSIX 内的
-sidecar 代替 driver 或 `lpccp`。
+当前插件仓库 CI 的正式交付保证是六个平台 VSIX。Windows 和 Linux 开发 runtime 包由维护版
+FluffOS 仓库自己的原生 Release CI 生成，插件 Release 页面只提供统一下载入口。由于 GitHub
+的 macOS runner 资源无法稳定保证，本版本不预构建 macOS driver 包，macOS 用户需要从维护版
+FluffOS tag 自行构建 `driver` 和 `lpccp`。不能用 VSIX 内的 sidecar 代替 driver 或 `lpccp`。
 
 Release 描述正文应固定包含版本号、源提交、六个 VSIX 下载链接、平台矩阵、sidecar
 已内置的说明、runtime 包是否提供，以及已知限制。可直接套用

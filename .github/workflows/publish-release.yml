@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       driver-release-url:
-        description: Maintained FluffOS release URL containing the three developer runtime packages
+        description: Maintained FluffOS release URL containing the Windows and Linux developer runtime packages
         required: true
         type: string
 
@@ -171,8 +171,12 @@ jobs:
 
           ### Developer runtime packages
 
-          The three developer runtime packages for Windows, Linux and macOS are published by the maintained FluffOS repository:
+          The Windows and Linux developer runtime packages are published by the maintained FluffOS repository:
           [download the driver packages](${DRIVER_RELEASE_URL}).
+
+          A prebuilt macOS driver package is not included because GitHub's macOS runner capacity
+          cannot be guaranteed for this release. macOS users who need the runtime should build
+          `driver` and `lpccp` locally from the maintained FluffOS tag.
 
           ### Platform notes
 

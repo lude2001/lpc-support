@@ -114,8 +114,10 @@ LPC[FluffOS] 是面向 VS Code 的 LPC / FluffOS 语言扩展。你可以沿着 
 如果需要固定版本，请从仓库的 [GitHub Releases](https://github.com/lude2001/lpc-support/releases)
 页面下载与操作系统和 CPU 架构匹配的 VSIX。发布文件名会包含目标平台和架构。VSIX 已经内置匹配的
 Rust sidecar，通常不需要单独下载 sidecar。发布页面中的 runtime `driver` 和 `lpccp` 包属于独立运行时资产。
-`0.64.3` 发布页面会同时提供 Windows x64、Linux x64 和 macOS Intel 三个开发 runtime 包，
-以及六个平台 VSIX。每个 runtime 包都包含 `driver`、`lpccp`、README 和 SHA-256 校验文件。
+`0.64.3` 发布页面会提供 Windows x64 和 Linux x64 两个开发 runtime 包，以及六个平台 VSIX。
+由于 GitHub 的 macOS runner 资源无法稳定保证预构建，macOS 用户需要从维护版 FluffOS
+仓库自行构建 `driver` 和 `lpccp`。每个已发布的 runtime 包都包含 `driver`、`lpccp`、README
+和 SHA-256 校验文件。
 
 ## 快速开始
 

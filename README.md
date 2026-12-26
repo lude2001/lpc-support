@@ -109,8 +109,10 @@ For a pinned version, download the platform-specific VSIX from the repository's
 release asset name contains the target platform and architecture. The VSIX
 already includes the matching Rust sidecar, so a separate sidecar download is
 not required. Runtime `driver` and `lpccp` bundles are separate assets when a
-release publishes them. The `0.64.3` release provides Windows x64, Linux x64 and macOS Intel
-developer runtime bundles alongside the six VSIX files. Each runtime bundle includes `driver`,
+release publishes them. The `0.64.3` release provides Windows x64 and Linux x64 developer
+runtime bundles alongside the six VSIX files. GitHub's macOS runner capacity is not consistent
+enough for a prebuilt macOS driver bundle, so macOS users should build `driver` and `lpccp`
+locally from the maintained FluffOS repository. Each published runtime bundle includes `driver`,
 `lpccp`, a README and a SHA-256 file.
 
 ## Quick Start

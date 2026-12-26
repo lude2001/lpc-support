@@ -12,8 +12,8 @@
 - 新增 `LPC: 配置 LPC MCP` 和 `LPC: 验证 LPC MCP 配置`，用于在 VS Code、Cursor 和其他兼容客户端中配置和检查只读 MCP 工具。
 - Added one-time local runtime activation for compile and test, with separate confirmation for reload and debugging.
 - 新增编译和测试的一次性本地运行时启用流程，重载和调试继续单独确认。
-- GitHub Releases now provide platform-specific VSIX downloads and three developer runtime packages for Windows, Linux and macOS. Each VSIX includes its matching Rust language server.
-- GitHub Releases 现在提供按平台区分的 VSIX 下载，以及 Windows、Linux 和 macOS 三个平台的开发运行时包。每个 VSIX 都已包含匹配的 Rust language server。
+- GitHub Releases now provide platform-specific VSIX downloads and Windows/Linux developer runtime packages. GitHub's macOS runner capacity is not consistent enough for a prebuilt macOS driver package, so macOS users build `driver` and `lpccp` locally from maintained FluffOS.
+- GitHub Releases 现在提供按平台区分的 VSIX 下载，以及 Windows/Linux 开发运行时包。由于 GitHub 的 macOS runner 资源无法稳定保证预构建，macOS 用户需要从维护版 FluffOS 自行构建 `driver` 和 `lpccp`。
 - Runtime debugging and editor attach remain available on Windows. Static language tools and compile-service runtime tools are available on all three supported desktop platforms.
 - 运行时调试和编辑器附加仍支持 Windows。静态语言工具和编译服务运行时工具支持三个桌面平台。
 
