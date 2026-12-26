@@ -176,7 +176,7 @@ jobs:
 
           A prebuilt macOS driver package is not included because GitHub's macOS runner capacity
           cannot be guaranteed for this release. macOS users who need the runtime should build
-          `driver` and `lpccp` locally from the maintained FluffOS tag.
+          driver and lpccp locally from the maintained FluffOS tag.
 
           ### Platform notes
 
