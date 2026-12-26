@@ -77,6 +77,20 @@ VS Code 会根据用户设备选择对应平台的包。平台标签由 `npm run
 
 PR CI 用于验收改动，正式上传使用成功的 main CI 产物。
 
+## 2.1 自动生成 Draft Release
+
+仓库新增 **Publish GitHub Release** 工作流。它不会自行构建或猜测来源，而是接收一个已经
+存在的版本 tag 和成功的 CI run ID，然后执行以下检查：
+
+1. tag 必须符合 `v<major>.<minor>.<patch>`，并且 tag 版本要和 `package.json` 一致。
+2. CI run 必须属于 `CI` 工作流，结论为成功，并且 `head_sha` 必须和 tag 指向的提交一致。
+3. 从这个 run 下载六个命名 artifact，扁平化后执行 `npm run check:release`。
+4. 检查通过后创建 Draft Release，自动写入版本、提交、CI 链接、六个平台下载链接和平台限制。
+
+使用 GitHub 的 **Actions → Publish GitHub Release → Run workflow**，填入 tag 和 CI run ID。
+创建 Draft 后先人工检查六个 VSIX 和说明，再在 Release 页面点击 Publish。runtime 压缩包
+在拥有对应原生构建产物时手动附加，不能把未验证的文件混入自动发布流程。
+
 ## 2. 下载六个平台包
 
 1. 打开仓库的 [Actions → CI](https://github.com/lude2001/lpc-support/actions/workflows/ci.yml)，进入上述成功的 main 运行记录。

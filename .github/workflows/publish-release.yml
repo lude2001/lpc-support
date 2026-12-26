@@ -1,0 +1,185 @@
+name: Publish GitHub Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag, for example v0.64.2
+        required: true
+        type: string
+      ci-run-id:
+        description: Successful CI run ID that produced all six platform artifacts
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish-draft:
+    name: Validate and create draft release
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      CI_RUN_ID: ${{ inputs.ci-run-id }}
+    steps:
+      - name: Validate release tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a semantic version tag such as v0.64.2, received: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          if [[ ! "$CI_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "CI run ID must be numeric, received: $CI_RUN_ID" >&2
+            exit 1
+          fi
+
+      - name: Checkout tagged source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Record tagged source SHA
+        shell: bash
+        run: echo "TAG_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Verify CI run provenance
+        uses: actions/github-script@v9
+        env:
+          CI_RUN_ID: ${{ inputs.ci-run-id }}
+        with:
+          script: |
+            const run = await github.rest.actions.getWorkflowRun({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: Number(process.env.CI_RUN_ID),
+            });
+            if (run.data.name !== 'CI') {
+              core.setFailed(`Expected the CI workflow, received ${run.data.name}`);
+            }
+            if (run.data.status !== 'completed' || run.data.conclusion !== 'success') {
+              core.setFailed(`CI run ${process.env.CI_RUN_ID} is not successful: ${run.data.status}/${run.data.conclusion}`);
+            }
+            if (run.data.head_sha !== process.env.TAG_SHA) {
+              core.setFailed(`CI run ${process.env.CI_RUN_ID} checked ${run.data.head_sha}, but the release tag points to ${process.env.TAG_SHA}`);
+            }
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install release checks
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Download Windows x64 VSIX
+        uses: actions/download-artifact@v8
+        with:
+          name: lpc-support-win32-x64
+          path: release-assets/win32-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.ci-run-id }}
+
+      - name: Download Windows ARM64 VSIX
+        uses: actions/download-artifact@v8
+        with:
+          name: lpc-support-win32-arm64
+          path: release-assets/win32-arm64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.ci-run-id }}
+
+      - name: Download Linux x64 VSIX
+        uses: actions/download-artifact@v8
+        with:
+          name: lpc-support-linux-x64
+          path: release-assets/linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.ci-run-id }}
+
+      - name: Download Linux ARM64 VSIX
+        uses: actions/download-artifact@v8
+        with:
+          name: lpc-support-linux-arm64
+          path: release-assets/linux-arm64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.ci-run-id }}
+
+      - name: Download macOS Intel VSIX
+        uses: actions/download-artifact@v8
+        with:
+          name: lpc-support-darwin-x64
+          path: release-assets/darwin-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.ci-run-id }}
+
+      - name: Download macOS Apple Silicon VSIX
+        uses: actions/download-artifact@v8
+        with:
+          name: lpc-support-darwin-arm64
+          path: release-assets/darwin-arm64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.ci-run-id }}
+
+      - name: Flatten and validate six VSIX assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          find release-assets -mindepth 2 -maxdepth 2 -type f -name '*.vsix' -exec cp {} release-assets/ \;
+          VERSION="${RELEASE_TAG#v}"
+          PACKAGE_VERSION="$(node -p "require('./package.json').version")"
+          test "$PACKAGE_VERSION" = "$VERSION"
+          npm run check:release -- release-assets
+
+      - name: Write release description
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_TAG#v}"
+          COMMIT_SHA="$(git rev-parse HEAD)"
+          ASSET_ROOT="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}"
+          cat > release-body.md <<EOF
+          ## LPC[FluffOS] ${VERSION}
+
+          Source commit: \`${COMMIT_SHA}\`
+          CI run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${CI_RUN_ID}
+
+          ### Platform VSIX
+
+          | Platform | Download |
+          | --- | --- |
+          | Windows x64 | [win32-x64](${ASSET_ROOT}/lpc-support-win32-x64-${VERSION}.vsix) |
+          | Windows ARM64 | [win32-arm64](${ASSET_ROOT}/lpc-support-win32-arm64-${VERSION}.vsix) |
+          | Linux x64 | [linux-x64](${ASSET_ROOT}/lpc-support-linux-x64-${VERSION}.vsix) |
+          | Linux ARM64 | [linux-arm64](${ASSET_ROOT}/lpc-support-linux-arm64-${VERSION}.vsix) |
+          | macOS Intel | [darwin-x64](${ASSET_ROOT}/lpc-support-darwin-x64-${VERSION}.vsix) |
+          | macOS Apple Silicon | [darwin-arm64](${ASSET_ROOT}/lpc-support-darwin-arm64-${VERSION}.vsix) |
+
+          Each VSIX includes the matching Rust sidecar. Runtime driver and lpccp assets are not included unless separately built and verified.
+
+          ### Platform notes
+
+          - Rust LSP and read-only static MCP are available on Windows, Linux and macOS.
+          - Compile, test and controlled reload use the Windows named pipe or Linux/macOS Unix socket transport.
+          - Runtime debugging and editor attach remain Windows-only in this release.
+          EOF
+
+      - name: Create draft GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          token: ${{ github.token }}
+          tag_name: ${{ inputs.tag }}
+          name: LPC[FluffOS] ${{ inputs.tag }}
+          body_path: release-body.md
+          draft: true
+          fail_on_unmatched_files: true
+          files: |
+            release-assets/lpc-support-win32-x64-*.vsix
+            release-assets/lpc-support-win32-arm64-*.vsix
+            release-assets/lpc-support-linux-x64-*.vsix
+            release-assets/lpc-support-linux-arm64-*.vsix
+            release-assets/lpc-support-darwin-x64-*.vsix
+            release-assets/lpc-support-darwin-arm64-*.vsix

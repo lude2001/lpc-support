@@ -10,6 +10,8 @@
 - 明确 GitHub Releases 发布文件约定。每个版本发布六个平台 VSIX；FluffOS `driver` 和 `lpccp` 在提供时作为独立 runtime 资产发布。VSIX 已经内置匹配的 Rust sidecar。
 - Added a bilingual GitHub Release description template with the six VSIX links, optional runtime asset table, source/CI provenance and platform limitations.
 - 新增双语 GitHub Release 描述模板，固定六个平台 VSIX 链接、可选 runtime 资产表、源提交和 CI 来源，以及平台限制说明。
+- Added a manually triggered `Publish GitHub Release` workflow. It validates tag/version and CI provenance, downloads the six platform artifacts, runs `check:release`, and creates a reviewable Draft Release.
+- 新增手动触发的 `Publish GitHub Release` 工作流。它会校验 tag、版本和 CI 来源，下载六个平台 artifact，运行 `check:release`，并创建可人工复核的 Draft Release。
 - Synchronized the README and MCP runtime roadmap with the native macOS CI result. Compile-service MCP is now documented as verified on Linux and macOS; debugger and editor attach remain Windows-only.
 - 同步 README 和 MCP 运行时方案与 macOS 原生 CI 结果。编译服务 MCP 现在明确记录 Linux/macOS 已验证；调试和编辑器附加仍仅支持 Windows。
 - Added a maintained-driver compatibility policy for the bundled efun catalogue. The strict arity audit now distinguishes reviewed editor capabilities from optional or driver-internal efuns instead of treating every FluffOS package declaration as a plugin documentation requirement.

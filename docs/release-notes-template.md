@@ -57,3 +57,4 @@ VSIX 与 runtime 是两个独立交付物。没有 runtime 资产时，明确写
 发布前请按 [`marketplace-release.md`](marketplace-release.md) 的步骤，确认六个 VSIX 来自
 同一成功 CI 运行，并执行 `npm run check:release -- <six-package-directory>`。内置 efun 文档
 与维护版 driver 的兼容边界见 [`efun-driver-compatibility.md`](efun-driver-compatibility.md)。
+也可以使用 **Publish GitHub Release** 工作流自动创建 Draft Release，发布前仍需人工复核。
