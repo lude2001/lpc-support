@@ -215,14 +215,26 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Configure Homebrew ICU
-        run: echo "ICU_ROOT=$(brew --prefix icu4c)" >> "$GITHUB_ENV"
+      - name: Configure Homebrew native dependencies
+        run: |
+          brew install icu4c jemalloc
+          ICU_PREFIX="$(brew --prefix icu4c)"
+          JEMALLOC_PREFIX="$(brew --prefix jemalloc)"
+          echo "ICU_ROOT=$ICU_PREFIX" >> "$GITHUB_ENV"
+          echo "JEMALLOC_ROOT=$JEMALLOC_PREFIX" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$ICU_PREFIX/lib/pkgconfig:$JEMALLOC_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
 
       - name: Configure maintained FluffOS
         run: >-
           cmake -S "$LPC_FLUFFOS_ROOT" -B "$LPC_FLUFFOS_ROOT/build-ci"
           -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
           -DENABLE_LUDE_COMPILE_SERVICE=ON -DPACKAGE_DB=OFF
+          -DICU_ROOT="$ICU_ROOT"
+          -DICU_INCLUDE_DIR="$ICU_ROOT/include"
+          -DICU_UC_LIBRARY="$ICU_ROOT/lib/libicuuc.dylib"
+          -DICU_DT_LIBRARY="$ICU_ROOT/lib/libicudata.dylib"
+          -DJEMALLOC_INCLUDE_DIR="$JEMALLOC_ROOT/include"
+          -DJEMALLOC_LIBRARY="$JEMALLOC_ROOT/lib/libjemalloc.a"
 
       - name: Build native driver and lpccp
         run: cmake --build "$LPC_FLUFFOS_ROOT/build-ci" --target driver lpccp --parallel 2
