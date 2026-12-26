@@ -21,6 +21,8 @@
   "Choose where to enable local runtime tools": "选择启用本地运行时工具的位置",
   "Enabled local compile and test tools for {0}. Reload and debug still require separate confirmation.": "已为 {0} 启用本地编译和测试工具。重载和调试仍需单独确认。",
   "Failed to enable local runtime tools: {0}": "启用本地运行时工具失败：{0}",
+  "Local runtime tools reuse the project local compile mode. Set compile.mode to local first.": "本地运行时工具复用项目的本地编译模式，请先将 compile.mode 设置为 local。",
+  "Set compile.local.lpccpPath before enabling local runtime tools.": "启用本地运行时工具前，请先设置 compile.local.lpccpPath。",
   "Disable runtime tools in Cursor project MCP configuration": "停用 Cursor 项目 MCP 配置中的运行时工具",
   "Disable runtime tools in portable workspace MCP configuration": "停用通用工作区 MCP 配置中的运行时工具",
   "Remove the local runtime environment from .cursor/mcp.json.": "从 .cursor/mcp.json 移除本地运行时环境。",

@@ -20,6 +20,12 @@ export interface RuntimeActivationResult {
     sourcePolicyPath: string;
     instanceNames: string[];
     actions: string[];
+    commandMode: 'system' | 'explicit';
+}
+
+export interface RuntimeActivationOptions {
+    useSystemCommand: boolean;
+    configuredLpccpPath?: string;
 }
 
 function samePath(left: string, right: string): boolean {
@@ -55,7 +61,8 @@ async function readPolicy(policyPath: string): Promise<RuntimePolicy> {
 export async function activateLocalRuntimeTools(
     storagePath: string,
     projectRoot: string,
-    sourcePolicyPath: string
+    sourcePolicyPath: string,
+    options: RuntimeActivationOptions
 ): Promise<RuntimeActivationResult> {
     const sourcePath = path.resolve(sourcePolicyPath);
     const policy = await readPolicy(sourcePath);
@@ -71,6 +78,13 @@ export async function activateLocalRuntimeTools(
             : [];
         if (allowed.length === 0) {
             continue;
+        }
+        if (!options.useSystemCommand) {
+            if (!options.configuredLpccpPath
+                || typeof value.lpccp !== 'string'
+                || !samePath(value.lpccp, options.configuredLpccpPath)) {
+                continue;
+            }
         }
         const withoutDebug = Object.fromEntries(
             Object.entries(value).filter(([key]) => key !== 'debug' && key !== 'allow')
@@ -99,7 +113,8 @@ export async function activateLocalRuntimeTools(
         policyPath: targetPath,
         sourcePolicyPath: sourcePath,
         instanceNames: Object.keys(selected),
-        actions: ['compile', 'test']
+        actions: ['compile', 'test'],
+        commandMode: options.useSystemCommand ? 'system' : 'explicit'
     };
 }
 

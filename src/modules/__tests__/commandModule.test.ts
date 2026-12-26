@@ -382,11 +382,16 @@ describe('registerCommands', () => {
         const mcpSetup = jest.requireMock('../../mcp/mcpSetup') as {
             writeMcpConfigFile: jest.Mock;
         };
+        projectConfigService.getCompileConfigForWorkspace.mockResolvedValueOnce({
+            mode: 'local',
+            local: { useSystemCommand: true }
+        });
         runtimeActivation.activateLocalRuntimeTools.mockResolvedValueOnce({
             policyPath: 'C:/Users/test/mcp-runtime.json',
             sourcePolicyPath: 'C:/Users/test/legacy-policy.json',
             instanceNames: ['dev'],
-            actions: ['compile', 'test']
+            actions: ['compile', 'test'],
+            commandMode: 'system'
         });
         registerCommands(registry, context);
         const handlers = getRegisteredHandlers();
@@ -399,7 +404,8 @@ describe('registerCommands', () => {
         expect(runtimeActivation.activateLocalRuntimeTools).toHaveBeenCalledWith(
             '/mock/storage',
             'D:/workspace',
-            'D:/legacy-policy.json'
+            'D:/legacy-policy.json',
+            { useSystemCommand: true, configuredLpccpPath: undefined }
         );
         expect(mcpSetup.writeMcpConfigFile).toHaveBeenCalledWith(
             path.join('D:/workspace', '.mcp.json'),
@@ -407,6 +413,19 @@ describe('registerCommands', () => {
                 env: { LPC_MCP_AUTH_FILE: 'C:/Users/test/mcp-runtime.json' }
             })
         );
+    });
+
+    test('enableLocalRuntimeTools refuses remote compilation mode', async () => {
+        registerCommands(registry, context);
+        const handlers = getRegisteredHandlers();
+        (vscode.workspace as any).workspaceFolders = [{ uri: { fsPath: 'D:/workspace' } }];
+
+        await handlers.get('lpc.enableLocalRuntimeTools')?.();
+
+        expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(
+            expect.stringContaining('compile.mode')
+        );
+        expect(vscode.window.showOpenDialog).not.toHaveBeenCalled();
     });
 
     test('disableLocalRuntimeTools removes the local activation and MCP environment', async () => {

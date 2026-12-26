@@ -28,12 +28,13 @@ and the environment entry from the selected MCP configuration.
 `LPC_MCP_AUTH_FILE`。只复制 `compile` 和 `test`，从启用文件中移除 `reload` 和调试配置。
 运行 **LPC: 停用 LPC 本地运行时工具** 可以删除启用文件及所选 MCP 配置中的环境变量。
 
-The first implementation accepts the existing policy file from the process environment or
-asks you to select it. It does not ask you to re-enter PID or process creation time. A later
-driver capability handshake can replace this migration input with automatic discovery.
+The first implementation reuses the existing project compile mode and policy file. It accepts
+the policy path from the process environment or asks you to select it. It does not scan for
+drivers or add a driver capability handshake. It does not ask you to re-enter PID or process
+creation time.
 
-第一版启用流程优先使用进程环境中的已有策略文件，否则提示选择该文件。
-它不会要求重新填写 PID 或进程创建时间。后续接入驱动能力握手后，可以进一步改成自动发现。
+第一版启用流程复用项目现有编译模式和策略文件，优先使用进程环境中的策略文件，否则提示选择该文件。
+它不会扫描 driver，也不增加 driver 能力握手，更不会要求重新填写 PID 或进程创建时间。
 
 ## Setup / 配置
 

@@ -238,6 +238,20 @@ export function registerCommands(
             return;
         }
 
+        const compileConfig = await projectConfigService.getCompileConfigForWorkspace(workspaceRoot);
+        if (compileConfig?.mode !== 'local') {
+            vscode.window.showWarningMessage(vscode.l10n.t('Local runtime tools reuse the project local compile mode. Set compile.mode to local first.'));
+            return;
+        }
+        const useSystemCommand = compileConfig.local?.useSystemCommand === true;
+        const configuredLpccpPath = compileConfig.local?.lpccpPath
+            ? projectConfigService.resolveWorkspacePath(workspaceRoot, compileConfig.local.lpccpPath)
+            : undefined;
+        if (!useSystemCommand && !configuredLpccpPath) {
+            vscode.window.showWarningMessage(vscode.l10n.t('Set compile.local.lpccpPath before enabling local runtime tools.'));
+            return;
+        }
+
         let runtime: ReturnType<typeof resolveLanguageServerRuntime>;
         try {
             runtime = resolveLanguageServerRuntime(context);
@@ -282,7 +296,8 @@ export function registerCommands(
             const activation = await activateLocalRuntimeTools(
                 context.globalStoragePath,
                 workspaceRoot,
-                sourcePolicyPath
+                sourcePolicyPath,
+                { useSystemCommand, configuredLpccpPath }
             );
             activationPolicyPath = activation.policyPath;
             const configPath = getMcpConfigPath(workspaceRoot, selected.target);
