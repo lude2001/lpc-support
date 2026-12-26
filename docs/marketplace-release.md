@@ -1,8 +1,10 @@
-# 通过网页发布到 VS Code Marketplace
+# GitHub Releases 和 VS Code Marketplace 发布
 
 ## 当前流程
 
 GitHub 的 [CI 工作流](../.github/workflows/ci.yml)负责测试、构建六个平台的 VSIX，并在各平台运行原生 sidecar 的 stdio smoke。维护者下载这些包后，在 Marketplace 网页手动上传。
+
+固定版本的正式下载入口是仓库的 [GitHub Releases 页面](https://github.com/lude2001/lpc-support/releases)。Actions 的 artifact 只用于验收和中转，保留时间有限，不能替代 Releases 资产。
 
 六个平台共享扩展身份 `ludexiang.lpc-support`，版本号保持一致：
 
@@ -14,6 +16,55 @@ GitHub 的 [CI 工作流](../.github/workflows/ci.yml)负责测试、构建六�
 | `linux-arm64` | Linux ARM64 | `lpc-support-linux-arm64` |
 | `darwin-x64` | macOS，Intel | `lpc-support-darwin-x64` |
 | `darwin-arm64` | macOS，Apple Silicon | `lpc-support-darwin-arm64` |
+
+每个正式 Release 至少应包含以下六个 VSIX 资产：
+
+```text
+lpc-support-win32-x64-<version>.vsix
+lpc-support-win32-arm64-<version>.vsix
+lpc-support-linux-x64-<version>.vsix
+lpc-support-linux-arm64-<version>.vsix
+lpc-support-darwin-x64-<version>.vsix
+lpc-support-darwin-arm64-<version>.vsix
+```
+
+VSIX 已经内置匹配平台的 Rust sidecar。Release 页面不需要再放一个重复的
+`lpc-language-server` 独立压缩包。
+
+发布说明中的能力矩阵按当前原生回归填写：
+
+| Capability | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| Rust LSP and read-only static MCP | Yes | Yes | Yes |
+| Compile, test and controlled reload | Yes | Yes* | Yes* |
+| Runtime debugging and editor attach | Yes | No | No |
+
+`*` Linux 和 macOS 的 compile-service MCP 已在原生 runner 上验证。运行时调试、编辑器附加
+以及已加载对象浏览仍是 Windows-only，不能因为 driver 已有 plain-TCP DAP 就提前标为跨平台。
+
+如果该版本同时发布 FluffOS runtime，则把它作为独立资产放在同一个 Release：
+
+```text
+lpc-support-runtime-win32-x64-<version>.zip
+lpc-support-runtime-linux-x64-<version>.tar.gz
+lpc-support-runtime-linux-arm64-<version>.tar.gz
+lpc-support-runtime-darwin-x64-<version>.tar.gz
+lpc-support-runtime-darwin-arm64-<version>.tar.gz
+```
+
+runtime 包应同时包含匹配提交构建的 `driver`、`lpccp`、示例配置、README 和
+SHA-256 文件。Windows 后续可以在同一版本增加用户目录安装程序，安装到按版本
+隔离的目录，例如 `%LOCALAPPDATA%\\LPCFluffOS\\runtime\\<version>`。安装程序不应
+默认修改系统目录或全局 PATH，扩展通过项目配置引用实际路径。
+
+当前 CI 的正式交付保证是六个平台 VSIX。runtime 压缩包和 Windows 安装程序只有在同一
+次原生构建产物已经生成并完成校验时才放入 Release，不能用 VSIX 内的 sidecar 代替 driver
+或 `lpccp`。
+
+Release 描述正文应固定包含版本号、源提交、六个 VSIX 下载链接、平台矩阵、sidecar
+已内置的说明、runtime 包是否提供，以及已知限制。可直接套用
+[`release-notes-template.md`](release-notes-template.md)。efun 文档兼容边界见
+[`efun-driver-compatibility.md`](efun-driver-compatibility.md)。
 
 VS Code 会根据用户设备选择对应平台的包。平台标签由 `npm run package` 写入包内，下载后保留原始 VSIX 文件。
 

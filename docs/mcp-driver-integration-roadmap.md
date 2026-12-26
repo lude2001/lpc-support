@@ -1,6 +1,6 @@
 # LPC MCP 与本地 FluffOS 驱动协同方案
 
-状态：阶段一至阶段五已实现并完成本地验证，阶段六第一批 transport 已实现。Medicus 已完成 Linux 原生 driver/lpccp、Rust sidecar 发布构建和江湖英杰传真实项目回归，macOS 原生验证仍待完成。
+状态：阶段一至阶段五已实现并完成本地验证，阶段六第一批 transport 已实现。Medicus 已完成 Linux 原生 driver/lpccp、Rust sidecar 发布构建和江湖英杰传真实项目回归；macOS Intel 和 Apple Silicon runner 也已完成原生 driver、lpccp、Rust sidecar 以及 Unix socket MCP 回归。
 
 ## 1. 目标
 
@@ -213,7 +213,7 @@
 
 ### 阶段六，按需增加跨平台运行时传输
 
-阶段六第一批先统一 compile service 协议和本地 transport，目标是让 Linux 和 macOS 可以复用现有的编译、测试和受控重载流程。Medicus 已完成 Linux 原生维护版 driver/lpccp 与 Rust sidecar 发布构建，并使用江湖英杰传隔离实例验证了 MCP 工具发现、编译、已加载对象重载和 Telnet 工作流。项目的 `dev_test()` 已退役，因此 `lpc_test` 的 `test_missing` 响应作为明确错误路径纳入回归。macOS 原生 transport 回归和跨平台调试通道仍待完成。
+阶段六第一批先统一 compile service 协议和本地 transport，目标是让 Linux 和 macOS 可以复用现有的编译、测试和受控重载流程。Medicus 已完成 Linux 原生维护版 driver/lpccp 与 Rust sidecar 发布构建，并使用江湖英杰传隔离实例验证了 MCP 工具发现、编译、已加载对象重载和 Telnet 工作流。项目的 `dev_test()` 已退役，因此 `lpc_test` 的 `test_missing` 响应作为明确错误路径纳入回归。macOS Intel 和 Apple Silicon runner 已通过同一套原生 transport 回归。
 
 - Windows named pipe
 - Linux Unix domain socket
@@ -227,7 +227,7 @@
 - Rust sidecar 在 Unix 平台读取同一份策略，校验 `lpccp`、driver 进程和 socket 身份后再提供运行时工具。
 - 不新增 driver 自动发现或 capability handshake。
 
-下一批工作是 macOS 原生 transport 回归、把 Linux/macOS 原生构建接入 CI，以及跨平台调试通道验证。Linux compile-service MCP transport 已有真实 sidecar 证据，运行时调试和编辑器附加仍按平台分别验收。
+下一批工作是把 Linux/macOS 的原生构建产物接入正式 Release 资产，并分别验收跨平台调试通道。Linux/macOS compile-service MCP transport 已有原生 runner 和真实 sidecar 证据，运行时调试和编辑器附加仍按平台分别验收。
 
 ## 6. 安全边界
 

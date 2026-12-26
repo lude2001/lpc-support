@@ -4,14 +4,22 @@
 
 ## [Unreleased]
 
-- Added a macOS runtime transport CI job for Intel and Apple Silicon runners. It builds the maintained FluffOS driver and `lpccp`, builds the Rust sidecar, and exercises compile, `dev_test` and reload over a private Unix socket. The native macOS result remains pending until the workflow runs.
-- 新增 macOS runtime transport CI job，覆盖 Intel 和 Apple Silicon runner。job 会构建维护版 FluffOS driver、`lpccp` 和 Rust sidecar，并通过私有 Unix socket 回归编译、`dev_test` 和重载。原生 macOS 结果仍待工作流实际运行后确认。
+- Added a macOS runtime transport CI job for Intel and Apple Silicon runners. It builds the maintained FluffOS driver and `lpccp`, builds the Rust sidecar, and exercises compile, `dev_test` and reload over a private Unix socket. Both native macOS runners now pass this regression.
+- 新增 macOS runtime transport CI job，覆盖 Intel 和 Apple Silicon runner。job 会构建维护版 FluffOS driver、`lpccp` 和 Rust sidecar，并通过私有 Unix socket 回归编译、`dev_test` 和重载。两个原生 macOS runner 已通过这项回归。
+- Documented the GitHub Releases asset contract. Each release publishes six platform-specific VSIX packages, while FluffOS `driver` and `lpccp` remain separate runtime assets when provided. The VSIX already contains the matching Rust sidecar.
+- 明确 GitHub Releases 发布文件约定。每个版本发布六个平台 VSIX；FluffOS `driver` 和 `lpccp` 在提供时作为独立 runtime 资产发布。VSIX 已经内置匹配的 Rust sidecar。
+- Added a bilingual GitHub Release description template with the six VSIX links, optional runtime asset table, source/CI provenance and platform limitations.
+- 新增双语 GitHub Release 描述模板，固定六个平台 VSIX 链接、可选 runtime 资产表、源提交和 CI 来源，以及平台限制说明。
+- Synchronized the README and MCP runtime roadmap with the native macOS CI result. Compile-service MCP is now documented as verified on Linux and macOS; debugger and editor attach remain Windows-only.
+- 同步 README 和 MCP 运行时方案与 macOS 原生 CI 结果。编译服务 MCP 现在明确记录 Linux/macOS 已验证；调试和编辑器附加仍仅支持 Windows。
+- Added a maintained-driver compatibility policy for the bundled efun catalogue. The strict arity audit now distinguishes reviewed editor capabilities from optional or driver-internal efuns instead of treating every FluffOS package declaration as a plugin documentation requirement.
+- 新增维护版 driver 兼容策略，用于管理插件内置 efun 文档。严格参数审计现在区分已审核的编辑器能力、可选 package 和 driver 内部 efun，不再把 FluffOS 的所有 package 声明都当成插件文档要求。
 - Added `LPC: Configure LPC MCP` and `LPC: Validate LPC MCP Setup`. The setup assistant can copy a portable read-only stdio entry or create/update `.cursor/mcp.json` and `.mcp.json`; validation checks the workspace, Rust sidecar, project configuration and all five static tools without writing runtime or debug credentials.
 - 新增 `LPC: 配置 LPC MCP` 和 `LPC: 验证 LPC MCP 配置`。配置助手可以复制可移植的只读 stdio 配置，或创建/更新 `.cursor/mcp.json` 与 `.mcp.json`；验证会检查工作区、Rust sidecar、项目配置和五项静态工具，不会写入运行时或调试授权信息。
 - Added one-click local runtime activation. Static MCP remains available without `LPC_MCP_AUTH_FILE`; the activation flow imports only `compile` and `test` from an existing local policy, while reload and debugging remain separately protected.
 - 新增本地运行时工具的一次启用流程。静态 MCP 不再依赖 `LPC_MCP_AUTH_FILE`；启用流程只从现有本机策略导入 `compile` 和 `test`，重载和调试继续单独保护。
-- Added the first stage-six transport abstraction. Windows keeps the named-pipe compile service, while the maintained driver and Rust sidecar now share a Unix domain socket path for Linux and macOS. Medicus Debian 13 now has native Linux `driver`, `lpccp` and Rust sidecar release builds, plus an isolated Jianghu Yingjie Zhuan MCP compile/reload and Telnet regression. The project's retired `dev_test()` entry returned the expected `test_missing` response. macOS native validation remains pending.
-- 新增阶段六第一批 transport 抽象。Windows 保留命名管道编译服务，维护版 driver 与 Rust sidecar 已为 Linux/macOS 共用 Unix domain socket 路径。Medicus Debian 13 已完成 Linux 原生 `driver`、`lpccp` 和 Rust sidecar 发布构建，以及江湖英杰传隔离实例中的 MCP 编译、重载和 Telnet 真实回归。项目已退役的 `dev_test()` 入口返回了预期的 `test_missing` 响应。macOS 原生验证仍待完成。
+- Added the first stage-six transport abstraction. Windows keeps the named-pipe compile service, while the maintained driver and Rust sidecar now share a Unix domain socket path for Linux and macOS. Medicus Debian 13 now has native Linux `driver`, `lpccp` and Rust sidecar release builds, plus an isolated Jianghu Yingjie Zhuan MCP compile/reload and Telnet regression. The project's retired `dev_test()` entry returned the expected `test_missing` response. Native macOS validation now passes on Intel and Apple Silicon runners.
+- 新增阶段六第一批 transport 抽象。Windows 保留命名管道编译服务，维护版 driver 与 Rust sidecar 已为 Linux/macOS 共用 Unix domain socket 路径。Medicus Debian 13 已完成 Linux 原生 `driver`、`lpccp` 和 Rust sidecar 发布构建，以及江湖英杰传隔离实例中的 MCP 编译、重载和 Telnet 真实回归。项目已退役的 `dev_test()` 入口返回了预期的 `test_missing` 响应。macOS 原生验证已在 Intel 和 Apple Silicon runner 上通过。
 
 ## [0.64.2]
 

@@ -4,8 +4,8 @@ These tools require a trusted local FluffOS build with the maintained compile se
 Windows uses a named pipe. Linux and macOS use a per-user Unix domain socket in the local
 runtime directory. Linux native driver/lpccp, the Rust sidecar release build and Jianghu
 real-project MCP validation are complete on the Medicus Debian 13 workstation. The project's
-retired `dev_test()` entry returns the expected `test_missing` response. macOS native validation
-remains pending before the full release matrix is expanded.
+retired `dev_test()` entry returns the expected `test_missing` response. macOS Intel and Apple
+Silicon runners also pass the native driver, Rust sidecar and Unix socket MCP regression.
 Use an isolated disposable instance. Even compilation can initialize objects and execute LPC.
 A reload may destruct the previous object and lose state. Never grant production access.
 The five [static tools](mcp-definition.md) work independently with no runtime configuration.
@@ -13,7 +13,8 @@ The five [static tools](mcp-definition.md) work independently with no runtime co
 适用于带维护版 compile service 的本机 FluffOS 开发版。Windows 使用命名管道，Linux 和 macOS
 使用本机用户运行时目录中的 Unix domain socket。Medicus Debian 13 已完成 Linux 原生 driver/lpccp、Rust
 sidecar 发布构建和江湖英杰传真实项目 MCP 回归。项目已退役的 `dev_test()` 入口返回预期的 `test_missing`
-响应。macOS 原生验证仍待完成后才能扩展完整发布矩阵。
+响应。macOS Intel 和 Apple Silicon runner 也已经通过原生 driver、Rust sidecar 与 Unix socket
+MCP 回归，因此 compile-service 运行时矩阵可以覆盖 macOS。
 请使用可信、可销毁的隔离实例。
 即使仅编译，首次加载也可能触发初始化。重载可能销毁旧对象及其状态。不要授权生产服。
 编辑器原有本地及 HTTP 编译配置保持独立，项目内的 `lpc-support.json` 不授予任何运行时权限。
@@ -58,17 +59,23 @@ creation time.
 ## Setup / 配置
 
 1. Start a dedicated driver with an absolute `mudlib directory` matching the MCP project root.
-   Use a local ASCII config path and bind to loopback. Keep driver.exe and lpccp.exe outside the project.
-2. Obtain the actual driver PID and Windows creation time, not the launcher PID.
+   Use a local ASCII config path. Keep the `driver` and `lpccp` executables outside the project.
+   Windows uses the named-pipe service. Linux and macOS use the per-user Unix socket selected by
+   `XDG_RUNTIME_DIR`.
+2. Record the actual driver PID, not the launcher PID. On Windows, `started` is the driver's
+   Windows creation-time FILETIME. On Linux and macOS it only needs to be a non-zero local marker;
+   the sidecar verifies the PID, executable path and socket owner on those platforms.
 3. Create a private JSON file outside the project. Set the environment variable
    `LPC_MCP_AUTH_FILE` in the MCP client to its absolute path. Launch the same
-   `lpc-language-server.exe --mcp --project D:/mud-dev` used for static queries.
+   `lpc-language-server[.exe] --mcp --project <project-root>` used for static queries.
 4. Grant only the operations you need. Refresh the tool list after changing the file.
-   Restarting the driver requires updating both PID and creation time.
+   Restarting the driver requires updating the PID and the platform-specific `started` marker.
 
-在隔离驱动配置中设定绝对路径 `mudlib directory : D:/mud-dev` 和回环监听。
-驱动配置文件使用本机 ASCII 绝对路径，修改后需重启该开发实例。
-在 PowerShell 中核对实际 driver 进程及其创建时间，示例 PID 需替换为本次运行值。
+在隔离驱动配置中设定绝对路径 `mudlib directory : D:/mud-dev`。驱动配置文件使用本机
+ASCII 绝对路径，修改后需重启该开发实例。Windows 使用命名管道，Linux 和 macOS 使用
+`XDG_RUNTIME_DIR` 下的当前用户 Unix socket。请核对实际 driver 进程，示例 PID 需替换为
+本次运行值。Windows 的 `started` 填写 driver 创建时间 FILETIME，Linux 和 macOS 填写非零
+本地标记即可，sidecar 会核对 PID、可执行文件路径和 socket 所有者。
 
 ```powershell
 $driver = Get-Process -Id 12345

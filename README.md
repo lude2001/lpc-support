@@ -104,6 +104,14 @@ You can install the extension in one of these ways:
 2. Install from the command line: `code --install-extension ludexiang.lpc-support`
 3. Install from a local `.vsix` file.
 
+For a pinned version, download the platform-specific VSIX from the repository's
+[GitHub Releases](https://github.com/lude2001/lpc-support/releases) page. The
+release asset name contains the target platform and architecture. The VSIX
+already includes the matching Rust sidecar, so a separate sidecar download is
+not required. Runtime `driver` and `lpccp` bundles are separate assets when a
+release publishes them. The CI release guarantee currently covers the six VSIX files;
+runtime bundles are attached only after their native builds and checksums are verified.
+
 ## Quick Start
 
 The extension uses `lpc-support.json` at the workspace root as the project entry point. A recommended mudlib-root configuration is:
@@ -173,7 +181,7 @@ FluffOS driver build lacks the underlying capability.
 | --- | --- | --- | --- | --- |
 | Language features and Rust LSP | Editor / LSP | Yes | Yes | Yes |
 | Read-only static MCP (5 tools) | `--mcp` stdio | Yes | Yes | Yes |
-| Compile, test and reload (3 tools) | MCP + local development driver | Yes | Yes* | No |
+| Compile, test and reload (3 tools) | MCP + local development driver | Yes | Yes* | Yes* |
 | Runtime debugging (13 tools) | MCP debug + DAP | Yes | No | No |
 | Editor attach and loaded-object browser | VS Code / Cursor DAP | Yes | No | No |
 
@@ -184,14 +192,15 @@ sidecar. Linux native `driver`, `lpccp` and Rust sidecar release builds, plus an
 MCP compile/reload and Telnet regression, have been verified on the Medicus Debian 13 workstation.
 The project's retired `dev_test()` entry reports `test_missing` as an expected response, so the
 matrix footnote distinguishes tool-path validation from a project test fixture. macOS native
-validation remains pending. The Linux runtime rows cover compile-service MCP transport only.
+validation now passes on both Intel and Apple Silicon GitHub runners. The Linux and macOS runtime
+rows cover compile-service MCP transport only.
 The locally maintained FluffOS driver also has a native plain-TCP DAP implementation, while the
 extension's runtime and editor-debug release paths outside Windows remain pending validation.
 Existing editor compilation backends remain separate from the MCP runtime matrix.
 
-`*` Linux compile/reload and the `lpc_test` missing-entry response were validated through the
-Rust sidecar against the isolated driver. Runtime debugging and editor attach remain Windows-only
-in this release matrix.
+`*` Linux and macOS compile/reload, plus the `lpc_test` fixture response, were validated through the
+Rust sidecar against isolated maintained-driver instances. Runtime debugging and editor attach
+remain Windows-only in this release matrix.
 
 ## Project Configuration
 
@@ -546,6 +555,7 @@ Thanks to Niepan, Ruyue, Xueheche, Dianxiaoer, Xuanzhuan, Yuanfen, Youruo, Guqin
 ## Links
 
 - [GitHub](https://github.com/lude2001/lpc-support)
+- [GitHub Releases](https://github.com/lude2001/lpc-support/releases)
 - [Issue Tracker](https://github.com/lude2001/lpc-support/issues)
 - [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=ludexiang.lpc-support)
 - [FluffOS Documentation](https://www.fluffos.info)

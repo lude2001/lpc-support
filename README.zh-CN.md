@@ -111,6 +111,11 @@ LPC[FluffOS] 是面向 VS Code 的 LPC / FluffOS 语言扩展。你可以沿着 
 2. 命令行安装：`code --install-extension ludexiang.lpc-support`
 3. 使用本地 `.vsix` 文件安装
 
+如果需要固定版本，请从仓库的 [GitHub Releases](https://github.com/lude2001/lpc-support/releases)
+页面下载与操作系统和 CPU 架构匹配的 VSIX。发布文件名会包含目标平台和架构。VSIX 已经内置匹配的
+Rust sidecar，通常不需要单独下载 sidecar。发布页面中的 runtime `driver` 和 `lpccp` 包属于独立运行时资产。
+当前 CI 的正式交付保证是六个平台 VSIX；runtime 包只有在原生构建和校验完成后才会作为 Release 资产附加。
+
 ## 快速开始
 
 扩展优先使用工作区根目录的 `lpc-support.json` 作为项目入口。推荐在 mudlib 根目录创建：
@@ -177,7 +182,7 @@ Windows 可另行启用[开发服编译、测试和受控重载](docs/mcp-runtim
 | --- | --- | --- | --- | --- |
 | 语言能力与 Rust LSP | 编辑器 / LSP | 是 | 是 | 是 |
 | 只读静态 MCP（5 项工具） | `--mcp` stdio | 是 | 是 | 是 |
-| 编译、测试和重载（3 项工具） | MCP + 本机开发驱动 | 是 | 是* | 否 |
+| 编译、测试和重载（3 项工具） | MCP + 本机开发驱动 | 是 | 是* | 是* |
 | 运行时调试（13 项工具） | MCP 调试 + DAP | 是 | 否 | 否 |
 | 编辑器附加与已加载对象浏览 | VS Code / Cursor DAP | 是 | 否 | 否 |
 
@@ -185,12 +190,13 @@ Windows 可另行启用[开发服编译、测试和受控重载](docs/mcp-runtim
 阶段六已经在维护版 driver 和 sidecar 中加入 Linux/macOS Unix domain socket transport。Linux 原生
 `driver`、`lpccp` 和 Rust sidecar 发布构建，以及江湖英杰传隔离实例中的 MCP 编译、重载和 Telnet 真实
 回归，已经在 Medicus Debian 13 工作站完成。项目原有 `dev_test()` 入口已经退役，因此 `lpc_test` 返回
-`test_missing` 是预期结果，矩阵脚注会区分工具链路验证和项目测试夹具。macOS 原生验证仍待完成。Linux
-运行时行只表示 compile-service MCP transport 已完成验证。我们维护的 FluffOS 驱动已经具备原生目标上的
+`test_missing` 是预期结果，矩阵脚注会区分工具链路验证和项目测试夹具。macOS 原生验证已经在 Intel 和
+Apple Silicon GitHub runner 上通过。Linux 和 macOS 运行时行只表示 compile-service MCP transport 已完成验证。
+我们维护的 FluffOS 驱动已经具备原生目标上的
 plain-TCP DAP 实现，现有编辑器编译后端与 MCP 运行时矩阵相互独立。
 
-`*` Linux 已通过 Rust sidecar 验证编译、重载，以及 `lpc_test` 缺少测试入口时的明确错误响应。运行时调试
-和编辑器附加在本版矩阵中仍仅标记 Windows。
+`*` Linux 和 macOS 已通过 Rust sidecar 验证编译、重载，以及 `lpc_test` 测试夹具响应。运行时调试和编辑器
+附加在本版矩阵中仍仅标记 Windows。
 
 ## 项目配置
 
@@ -559,7 +565,10 @@ object get_equipment(string type);
 
 ## 参考与开发范式
 
-GitHub CI 构建六个平台的 VSIX，维护者下载后在 Marketplace 网页上传。平台包对应关系、下载与更新步骤见[通过网页发布到 VS Code Marketplace](docs/marketplace-release.md)。
+GitHub CI 构建六个平台的 VSIX。固定版本的安装包从 [GitHub Releases](https://github.com/lude2001/lpc-support/releases)
+下载，Marketplace 更新流程、平台包对应关系和发布文件清单见[通过网页发布到 VS Code Marketplace](docs/marketplace-release.md)。
+
+内置 efun 文档与维护版 FluffOS 规格的兼容边界记录在[`docs/efun-driver-compatibility.md`](docs/efun-driver-compatibility.md)。
 
 LPC[FluffOS] 的静态分析和语言服务设计参考了 [jlchmura/lpc-language-server](https://github.com/jlchmura/lpc-language-server)。
 
@@ -585,6 +594,7 @@ LPC[FluffOS] 的静态分析和语言服务设计参考了 [jlchmura/lpc-languag
 ## 链接
 
 - [GitHub](https://github.com/lude2001/lpc-support)
+- [GitHub Releases](https://github.com/lude2001/lpc-support/releases)
 - [问题反馈](https://github.com/lude2001/lpc-support/issues)
 - [VS Code 市场](https://marketplace.visualstudio.com/items?itemName=ludexiang.lpc-support)
 - [FluffOS 文档](https://www.fluffos.info)
