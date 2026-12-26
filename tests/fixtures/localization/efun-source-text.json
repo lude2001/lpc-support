@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "hashMode": "sha256-canonical-json-v1",
-  "sourceCommit": "96f999e5e707faf7576aa4197957ca0a06a7b388",
-  "structuralFingerprint": "sha256:b365718465065a9b5799064a65453f3afc2fc9feb48aafebd991bd4752efa640",
+  "sourceCommit": "cde3a1d2338e398f5c3f4beefaf1873b3db93d1a",
+  "structuralFingerprint": "sha256:21adfdfbd50ad6596c196f09a7614e7fd21e65a16b27fb8cb434f6ae9a350c52",
   "documents": {
     "abs": {
       "sourceSha256": "e59643511b6c5057dbba5763ea9e9d1f630fb80f928529ada0b363f031ecbf8d",
@@ -95,7 +95,7 @@
       }
     },
     "async_db_exec": {
-      "sourceSha256": "588574cf9a1bde522e2b8c270abeb8f61d125f79c6b4070ee79910626d5d658a",
+      "sourceSha256": "79c8b907529ad580703f6f295b24a3e346f05c811f818b52c95fbee87a65a028",
       "fields": {
         "summary": "通过指定句柄异步执行 SQL 语句，结果传给函数`f`。"
       }
@@ -491,7 +491,7 @@
       }
     },
     "dump_prog": {
-      "sourceSha256": "f427ef66bd0276e37f02fceb9165b13c0b3dd70bab349a34e6f38b30479e7c12",
+      "sourceSha256": "0b9c72c33565f856303a7399658275e8d74d66cb8bafd6bbbeb86bab1dc77193",
       "fields": {
         "summary": "dump_prog() 导出对象 `ob` 的程序资料到文件 `file`，如果没有文件的写入权限会导出失败，如果没有指定导出文件，会导出到文件 /PROG_DUMP。\n\n   标识符 `flag` 默认值为 0，如果指定为 1，导出资料包括反汇编的信息，如果指定为 2，导出资料包括行号信息。"
       }
@@ -615,7 +615,7 @@
       }
     },
     "external_start": {
-      "sourceSha256": "4fac09238fb24c7014907158bb11a34c314965f49928a45cb1989cf1ad0da2a0",
+      "sourceSha256": "8b147c50335aba38310729df9d24cb4fde355e6507d0e14a54f279fdfc3328ea",
       "fields": {
         "summary": "If PACKAGE_EXTERNAL is defined, then lines of the form:\n\n       external_cmd_1: /usr/local/bin/gzip\n\n   in the config file allow the mud to run the command using the following efun:\n\n       int external_start(int which, string args, mixed read_cb, mixed write_cb, mixed close_cb)\n\n   which is the command number (e.g. 1 from the example above) args is the argument passed to the command.  A socket is returned, which can be used to communicate with stdin/stdout of the command.\n\n   valid_socket() is passed \"external\" as the operation.\n\nExecute a shell command external to the driver.\n\n   Commands that you would like to execute must be added to the runtime config. The enumerated commands may then be invoked by their number as the first argument to external_start `external_index`.\n\n   This function returns the socket number which you should record for later processing of the results from the external command.\n\n`args` - An array of the arguments passed to the external command.\n   `read_call_back` - As data becomes available, this function will be called with a string containing that data.\n   `write_call_back` - I am not 100% sure what would be written to the external command, but, this is a required parameter.\n   `close_call_back` - When the socket closes, this function is called.",
         "details": "RUNTIME CONFIGURATION\nYou can configure your runtime configuration to know about various external commands by adding lines such as: external_cmd_## : /path/to/command\n   where ## is the number that will be invoked with `external_start`.\n\n       # external commands\n       external_cmd_1 : /usr/local/bin/node\n       external_cmd_2 : /usr/bin/curl\n\nCALLBACKS\nThe callbacks, when invoked, will pass the following information:\n\n       void read_call_back(int fd, string data)\n       void write_call_back(int fd)\n       void close_call_back(int fd)\n\n示例\n提示：fluffos v2019支持100个外部命令，使用示例：https://bbs.mud.ren/threads/244"
@@ -1735,7 +1735,7 @@
       }
     },
     "replace_string": {
-      "sourceSha256": "d068745add39d4c3aaf731aea284ffd00aa89674f0a9014d6f94b67255672dd9",
+      "sourceSha256": "fdddfa69a98e5a202468429a64675ea315f9275f259131dee32aa59d5c20325a",
       "fields": {
         "summary": "replace_string() 返回字符串 `str` 中所有 `pattern` 替换成 `replace` 的新字符串。如果没有可替换的 `pattern` 返回原字符串 `str`。请注意：如果替换后字符串超过系统最大长度会报错。\n\n   replace_string() 可以使用 `replace` 为空的字符串来移除字符串 `str` 中的指定字符。如：replace_string(\"  1  2  3  \", \" \", \"\") 会返回 \"123\"。\n\n   第四和第五个参数为可选参数，其作用如下：\n\n   如果只指定第四个参数，为最大替换次数（基数从1开始），如果值为 0 代表替换所有，否则为替换指定次数，如： replace_string(\"xyxx\", \"x\", \"z\", 2) 会返回 \"zyzx\"。\n\n   如果指定第五个参数，那么第四个和第五个参数代表替换范围。如果 `first` < 1，代表从头开始全部替换；如果 `last` == 0 或 `last` > 字符串最大长度代表替换到字符串末尾；如果 `first` > `last` 不替换任何内容。如：replace_string(\"xyxxy\", \"x\", \"z\", 2, 3) 会返回 \"xyzzy\"。",
         "details": "作者\nZak@TMI-2 wrote the range constraint additions."

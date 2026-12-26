@@ -32,6 +32,48 @@
         "min": 4,
         "max": 5
       }
+    },
+    {
+      "label": "promise external_start( int external_index, string | string * args )",
+      "returnType": "promise",
+      "isVariadic": false,
+      "parameters": [
+        {
+          "name": "external_index",
+          "type": "int"
+        },
+        {
+          "name": "args",
+          "type": "string | string *"
+        }
+      ],
+      "arity": {
+        "min": 2,
+        "max": 2
+      }
+    },
+    {
+      "label": "int external_start( int external_index, string | string * args, string | function read_call_back )",
+      "returnType": "int",
+      "isVariadic": false,
+      "parameters": [
+        {
+          "name": "external_index",
+          "type": "int"
+        },
+        {
+          "name": "args",
+          "type": "string | string *"
+        },
+        {
+          "name": "read_call_back",
+          "type": "string | function"
+        }
+      ],
+      "arity": {
+        "min": 3,
+        "max": 3
+      }
     }
   ],
   "categoryId": "contrib"

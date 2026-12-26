@@ -8,7 +8,7 @@
     {
       "label": "void dump_prog( object ob )",
       "returnType": "void",
-      "isVariadic": true,
+      "isVariadic": false,
       "parameters": [
         {
           "name": "ob",
@@ -17,13 +17,13 @@
       ],
       "arity": {
         "min": 1,
-        "max": null
+        "max": 1
       }
     },
     {
       "label": "void dump_prog( object ob, int flags, string file )",
       "returnType": "void",
-      "isVariadic": true,
+      "isVariadic": false,
       "parameters": [
         {
           "name": "ob",
@@ -42,7 +42,7 @@
       ],
       "arity": {
         "min": 1,
-        "max": null
+        "max": 3
       }
     }
   ],

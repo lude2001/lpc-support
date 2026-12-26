@@ -313,6 +313,22 @@ function loadDocArities(docsDir) {
     return docs;
 }
 
+function loadCompatibilityPolicy(docsDir, policyPath) {
+    const filePath = policyPath ?? path.join(path.dirname(docsDir), 'driver-compatibility.json');
+    if (!fs.existsSync(filePath)) {
+        return { filePath, excludedSourceEfuns: {}, excludedBundledDocs: {} };
+    }
+    const policy = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const excludedSourceEfuns = policy.excludedSourceEfuns ?? {};
+    const excludedBundledDocs = policy.excludedBundledDocs ?? {};
+    if (policy.schemaVersion !== 1 || typeof excludedSourceEfuns !== 'object'
+        || Array.isArray(excludedSourceEfuns) || typeof excludedBundledDocs !== 'object'
+        || Array.isArray(excludedBundledDocs)) {
+        throw new Error(`Invalid efun compatibility policy: ${filePath}`);
+    }
+    return { filePath, excludedSourceEfuns, excludedBundledDocs };
+}
+
 function accepts(ranges, count) {
     return ranges.some(range => count >= range.min && (range.max === null || count <= range.max));
 }
@@ -321,16 +337,29 @@ function describeRange(range) {
     return `${range.min}-${range.max === null ? '*' : range.max}`;
 }
 
-function audit({ fluffosRoot, docsDir }) {
+function audit({ fluffosRoot, docsDir, policyPath }) {
     const specs = loadSpecArities(fluffosRoot);
     const docs = loadDocArities(docsDir);
+    const policy = loadCompatibilityPolicy(docsDir, policyPath);
+    const excludedSourceNames = new Set(Object.keys(policy.excludedSourceEfuns));
+    const excludedDocNames = new Set(Object.keys(policy.excludedBundledDocs));
+    const unknownSourceExclusions = [...excludedSourceNames].filter(name => !specs.has(name));
+    const unknownDocExclusions = [...excludedDocNames].filter(name => !docs.has(name));
+    if (unknownSourceExclusions.length || unknownDocExclusions.length) {
+        throw new Error([
+            unknownSourceExclusions.length ? `Unknown excluded source efuns: ${unknownSourceExclusions.join(', ')}` : '',
+            unknownDocExclusions.length ? `Unknown excluded bundled docs: ${unknownDocExclusions.join(', ')}` : ''
+        ].filter(Boolean).join('\n'));
+    }
+    const auditedSpecs = new Map([...specs].filter(([name]) => !excludedSourceNames.has(name)));
+    const auditedDocs = new Map([...docs].filter(([name]) => !excludedDocNames.has(name)));
     const tooNarrow = [];
     const tooBroad = [];
     const missingSpec = [];
     const missingDoc = [];
 
-    for (const [name, docRanges] of docs) {
-        const specRanges = specs.get(name);
+    for (const [name, docRanges] of auditedDocs) {
+        const specRanges = auditedSpecs.get(name);
         if (!specRanges) {
             missingSpec.push({ name, doc: docRanges.map(describeRange) });
             continue;
@@ -367,8 +396,8 @@ function audit({ fluffosRoot, docsDir }) {
         }
     }
 
-    for (const [name, specRanges] of specs) {
-        if (!docs.has(name)) {
+    for (const [name, specRanges] of auditedSpecs) {
+        if (!auditedDocs.has(name)) {
             missingDoc.push({ name, spec: specRanges.map(describeRange) });
         }
     }
@@ -376,15 +405,22 @@ function audit({ fluffosRoot, docsDir }) {
     return {
         docCount: docs.size,
         specCount: specs.size,
+        auditedDocCount: auditedDocs.size,
+        auditedSpecCount: auditedSpecs.size,
+        excludedSourceEfuns: [...excludedSourceNames].sort(),
+        excludedBundledDocs: [...excludedDocNames].sort(),
+        excludedSourceReasons: policy.excludedSourceEfuns,
+        excludedBundledReasons: policy.excludedBundledDocs,
+        compatibilityPolicy: policy.filePath,
         tooNarrow,
         tooBroad,
         missingSpec,
         missingDoc,
-        entries: [...docs.keys()].sort((a, b) => a.localeCompare(b)).map(name => ({
+        entries: [...auditedDocs.keys()].sort((a, b) => a.localeCompare(b)).map(name => ({
             name,
-            doc: (docs.get(name) ?? []).map(describeRange),
-            spec: (specs.get(name) ?? []).map(describeRange),
-            sources: (specs.get(name) ?? []).map(range => ({
+            doc: (auditedDocs.get(name) ?? []).map(describeRange),
+            spec: (auditedSpecs.get(name) ?? []).map(describeRange),
+            sources: (auditedSpecs.get(name) ?? []).map(range => ({
                 source: range.source,
                 line: range.line,
                 declaration: range.declaration
@@ -404,9 +440,10 @@ function escapeTable(value) {
         .replace(/\|/g, '\\|');
 }
 
-function formatSource(source) {
+function formatSource(source, fluffosRoot) {
     const line = Number.isInteger(source.line) ? `:${source.line}` : '';
-    return `${source.source}${line} ${source.declaration}`;
+    const displaySource = fluffosRoot ? relativeToProject(source.source, fluffosRoot) : source.source;
+    return `${displaySource}${line} ${source.declaration}`;
 }
 
 function writeReport(result, reportPath, { fluffosRoot, docsDir }) {
@@ -417,13 +454,29 @@ function writeReport(result, reportPath, { fluffosRoot, docsDir }) {
         'This report is generated by `npm run audit:efun-arity -- --report docs/efun-arity-audit.md`.',
         '',
         `- Local docs: ${relativeToProject(docsDir, repoRoot)}`,
-        `- FluffOS source: ${fluffosRoot.replace(/\\/g, '/')}`,
+        '- FluffOS source: maintained FluffOS checkout',
         `- Docs entries: ${result.docCount}`,
         `- Source entries: ${result.specCount}`,
+        `- Audited docs: ${result.auditedDocCount}`,
+        `- Audited source entries: ${result.auditedSpecCount}`,
+        `- Excluded source efuns: ${result.excludedSourceEfuns.length}`,
+        `- Excluded bundled docs: ${result.excludedBundledDocs.length}`,
         `- Too narrow: ${result.tooNarrow.length}`,
         `- Too broad: ${result.tooBroad.length}`,
         `- Missing local docs: ${result.missingDoc.length}`,
         `- Missing source evidence: ${result.missingSpec.length}`,
+        '',
+        '## Excluded source efuns',
+        '',
+        '| Efun | Reason |',
+        '| --- | --- |',
+        ...result.excludedSourceEfuns.map(name => `| ${escapeTable(name)} | ${escapeTable(result.excludedSourceReasons?.[name] ?? '')} |`),
+        '',
+        '## Excluded bundled docs',
+        '',
+        '| Efun | Reason |',
+        '| --- | --- |',
+        ...result.excludedBundledDocs.map(name => `| ${escapeTable(name)} | ${escapeTable(result.excludedBundledReasons?.[name] ?? '')} |`),
         '',
         '| Efun | Doc arity | Source arity | Source evidence |',
         '| --- | --- | --- | --- |',
@@ -431,7 +484,7 @@ function writeReport(result, reportPath, { fluffosRoot, docsDir }) {
             escapeTable(entry.name),
             escapeTable(entry.doc.join(', ')),
             escapeTable(entry.spec.join(', ')),
-            escapeTable(entry.sources.map(formatSource).join('<br>'))
+            escapeTable(entry.sources.map(source => formatSource(source, fluffosRoot)).join('<br>'))
         ].join(' | ')} |`)
     ];
 
@@ -441,6 +494,7 @@ function writeReport(result, reportPath, { fluffosRoot, docsDir }) {
 
 const fluffosRoot = path.resolve(getArgValue('--fluffos-root', process.env.FLUFFOS_ROOT ?? defaultFluffosRoot));
 const docsDir = path.resolve(getArgValue('--docs-dir', defaultDocsDir));
+const policyPath = path.resolve(getArgValue('--compatibility', path.join(path.dirname(docsDir), 'driver-compatibility.json')));
 const reportPath = getArgValue('--report', undefined);
 const json = process.argv.includes('--json');
 const strict = process.argv.includes('--strict');
@@ -452,7 +506,7 @@ if (!fs.existsSync(path.join(fluffosRoot, 'src', 'packages'))) {
     process.exit(strict || strictArity ? 1 : 0);
 }
 
-const result = audit({ fluffosRoot, docsDir });
+const result = audit({ fluffosRoot, docsDir, policyPath });
 const hasMismatch = result.tooNarrow.length
     || result.tooBroad.length
     || result.missingSpec.length
@@ -461,7 +515,8 @@ const hasMismatch = result.tooNarrow.length
 if (json) {
     console.log(JSON.stringify(result, null, 2));
 } else {
-    console.log(`docs=${result.docCount} spec=${result.specCount}`);
+    console.log(`docs=${result.docCount} spec=${result.specCount} auditedDocs=${result.auditedDocCount} auditedSpec=${result.auditedSpecCount}`);
+    console.log(`excludedSource=${result.excludedSourceEfuns.length} excludedDocs=${result.excludedBundledDocs.length}`);
     console.log(`tooNarrow=${result.tooNarrow.length} tooBroad=${result.tooBroad.length} missingSpec=${result.missingSpec.length} missingDoc=${result.missingDoc.length}`);
     if (hasMismatch) {
         console.log(JSON.stringify({

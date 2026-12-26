@@ -68,7 +68,7 @@
     },
     {
       "name": "async_db_exec",
-      "sourceSha256": "588574cf9a1bde522e2b8c270abeb8f61d125f79c6b4070ee79910626d5d658a",
+      "sourceSha256": "79c8b907529ad580703f6f295b24a3e346f05c811f818b52c95fbee87a65a028",
       "enSha256": "7a30a659730dfda79ab5d4670bd2d7c35c5f70782dc229b150f57b9f1eb6471d",
       "zhCnSha256": "42d3fcce3291714ee0644ec72ade3d97f2b425ca4c79de47871cb8dd9019aef1",
       "reviewedFields": [
@@ -336,7 +336,7 @@
     },
     {
       "name": "dump_prog",
-      "sourceSha256": "f427ef66bd0276e37f02fceb9165b13c0b3dd70bab349a34e6f38b30479e7c12",
+      "sourceSha256": "0b9c72c33565f856303a7399658275e8d74d66cb8bafd6bbbeb86bab1dc77193",
       "enSha256": "a572ca996a24fb27891cde35d5ef28a32a4d204381044b83d31a8ef320d9214b",
       "zhCnSha256": "de43c6dc728bde1557e610523f7a273cbcf9cdea8ac95469f6b731f0c2eee2a1",
       "reviewedFields": [

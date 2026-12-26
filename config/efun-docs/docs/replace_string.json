@@ -9,7 +9,7 @@
     {
       "label": "string replace_string( string str, string pattern, string replace )",
       "returnType": "string",
-      "isVariadic": true,
+      "isVariadic": false,
       "parameters": [
         {
           "name": "str",
@@ -26,13 +26,13 @@
       ],
       "arity": {
         "min": 3,
-        "max": null
+        "max": 3
       }
     },
     {
       "label": "string replace_string( string str, string pattern, string replace, int max )",
       "returnType": "string",
-      "isVariadic": true,
+      "isVariadic": false,
       "parameters": [
         {
           "name": "str",
@@ -54,13 +54,13 @@
       ],
       "arity": {
         "min": 3,
-        "max": null
+        "max": 4
       }
     },
     {
       "label": "string replace_string( string str, string pattern, string replace, int first, int last )",
       "returnType": "string",
-      "isVariadic": true,
+      "isVariadic": false,
       "parameters": [
         {
           "name": "str",
@@ -87,7 +87,7 @@
       ],
       "arity": {
         "min": 3,
-        "max": null
+        "max": 5
       }
     }
   ],

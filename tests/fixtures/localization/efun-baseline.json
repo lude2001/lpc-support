@@ -198,8 +198,8 @@
   "counts": {
     "documents": 413,
     "categories": 23,
-    "signatures": 492,
-    "parameters": 738
+    "signatures": 495,
+    "parameters": 745
   },
   "fieldCoverage": {
     "documents": {
@@ -209,15 +209,15 @@
       "reference": 292
     },
     "signatures": {
-      "label": 492,
-      "returnType": 454,
-      "parameters": 492,
-      "isVariadic": 492,
-      "arity": 492
+      "label": 495,
+      "returnType": 457,
+      "parameters": 495,
+      "isVariadic": 495,
+      "arity": 495
     },
     "parameters": {
-      "name": 738,
-      "type": 709,
+      "name": 745,
+      "type": 716,
       "optional": 187,
       "variadic": 35
     }
@@ -1297,13 +1297,35 @@
             "max": null
           },
           "returnType": "void"
+        },
+        {
+          "signatureId": "sha256:cca783fbca5c6f30c5024c1bc6f8839b56ef5713d0091a8dc5775b1dc43ca2e9",
+          "label": "promise async_db_exec( int handle, string sql_query )",
+          "isVariadic": false,
+          "parameters": [
+            {
+              "parameterId": "p0",
+              "name": "handle",
+              "type": "int"
+            },
+            {
+              "parameterId": "p1",
+              "name": "sql_query",
+              "type": "string"
+            }
+          ],
+          "arity": {
+            "min": 2,
+            "max": 2
+          },
+          "returnType": "promise"
         }
       ],
       "reference": [
         "db_exec",
         "db_fetch"
       ],
-      "semanticFingerprint": "sha256:1d15850d09b9dcff180f7afbc475732c617577f0c91c5f5299e191e0b51ac3d2"
+      "semanticFingerprint": "sha256:bb3061859906f64fc01043037bd482896f376dafa8865060ab8754ac364b5e7c"
     },
     {
       "name": "async_getdir",
@@ -3517,9 +3539,9 @@
       "categoryId": "internals",
       "signatures": [
         {
-          "signatureId": "sha256:e48042754ffd5305ba04c21fb90dd1105684162963bb7b158db0856155fab47f",
+          "signatureId": "sha256:cf8b30dbc8b59d969cbce9e7581e1ebe7975bd0f9f8f6237101aa943851720c1",
           "label": "void dump_prog( object ob )",
-          "isVariadic": true,
+          "isVariadic": false,
           "parameters": [
             {
               "parameterId": "p0",
@@ -3529,14 +3551,14 @@
           ],
           "arity": {
             "min": 1,
-            "max": null
+            "max": 1
           },
           "returnType": "void"
         },
         {
-          "signatureId": "sha256:7832833260166d150e5f6b8ec6239e39fef3ec6d6ae156a6df5070a05c24a8b7",
+          "signatureId": "sha256:952a5a52db554f98afedb8db37fe5efc7580f38017c3242b2210200b4c26500a",
           "label": "void dump_prog( object ob, int flags, string file )",
-          "isVariadic": true,
+          "isVariadic": false,
           "parameters": [
             {
               "parameterId": "p0",
@@ -3558,7 +3580,7 @@
           ],
           "arity": {
             "min": 1,
-            "max": null
+            "max": 3
           },
           "returnType": "void"
         }
@@ -3567,7 +3589,7 @@
         "debug_info",
         "dumpallobj"
       ],
-      "semanticFingerprint": "sha256:dfd5cd726b9fe31fefb06a1ac0712c75f19a7399ad47b2a8cd902174c5f18cf3"
+      "semanticFingerprint": "sha256:490631cdf1703668bea00d7d080b357fb0cf8e25a1147ef531530e9eacd19e65"
     },
     {
       "name": "dump_stralloc",
@@ -4244,9 +4266,58 @@
             "max": 5
           },
           "returnType": "int"
+        },
+        {
+          "signatureId": "sha256:7c0cfd18e1d7c7d6b3e43c725079fa85b70d427448d45469a2a2b90727f224f6",
+          "label": "promise external_start( int external_index, string | string * args )",
+          "isVariadic": false,
+          "parameters": [
+            {
+              "parameterId": "p0",
+              "name": "external_index",
+              "type": "int"
+            },
+            {
+              "parameterId": "p1",
+              "name": "args",
+              "type": "string | string *"
+            }
+          ],
+          "arity": {
+            "min": 2,
+            "max": 2
+          },
+          "returnType": "promise"
+        },
+        {
+          "signatureId": "sha256:d0faa9ef2edf2617287393cf3a151f421519b740018114afb99da0841b41ba62",
+          "label": "int external_start( int external_index, string | string * args, string | function read_call_back )",
+          "isVariadic": false,
+          "parameters": [
+            {
+              "parameterId": "p0",
+              "name": "external_index",
+              "type": "int"
+            },
+            {
+              "parameterId": "p1",
+              "name": "args",
+              "type": "string | string *"
+            },
+            {
+              "parameterId": "p2",
+              "name": "read_call_back",
+              "type": "string | function"
+            }
+          ],
+          "arity": {
+            "min": 3,
+            "max": 3
+          },
+          "returnType": "int"
         }
       ],
-      "semanticFingerprint": "sha256:69fc7ee4235b58b2a067ccf5ef2a76f607e21b742b14cabaff68b1b7377e4401"
+      "semanticFingerprint": "sha256:ed5cf3ef3cb4b9ca7e548c72265e2fbe1a50bff7a0d2d12bc66e39494281aa6e"
     },
     {
       "name": "fetch_class_member",
@@ -10198,9 +10269,9 @@
       "categoryId": "strings",
       "signatures": [
         {
-          "signatureId": "sha256:25cf251cb5ec4befb3c5fa92d56f54fd776021e673521e6a4c0f5a115ec0fdcf",
+          "signatureId": "sha256:4f7030e7e9f97127781abdc96e204bee22d955b603aa60db956e36de2edadfe4",
           "label": "string replace_string( string str, string pattern, string replace )",
-          "isVariadic": true,
+          "isVariadic": false,
           "parameters": [
             {
               "parameterId": "p0",
@@ -10220,14 +10291,14 @@
           ],
           "arity": {
             "min": 3,
-            "max": null
+            "max": 3
           },
           "returnType": "string"
         },
         {
-          "signatureId": "sha256:81a2b31b947760f4a0163239aef4cfade7e738d5f6e201e342648b7cb71ca46c",
+          "signatureId": "sha256:5a06c77dc126afd58c42a896f7ea65ff79a4a90b716f8d1054f27ae93630238f",
           "label": "string replace_string( string str, string pattern, string replace, int max )",
-          "isVariadic": true,
+          "isVariadic": false,
           "parameters": [
             {
               "parameterId": "p0",
@@ -10253,14 +10324,14 @@
           ],
           "arity": {
             "min": 3,
-            "max": null
+            "max": 4
           },
           "returnType": "string"
         },
         {
-          "signatureId": "sha256:e2c41c2a64cce812587bc58db74f7f65f479ac00e2e36ce8fbd63689b58b29e7",
+          "signatureId": "sha256:406e579f1d0fc9914744e7abc804ab8cd9ff04d550a446d1368ccc408bf4b9c6",
           "label": "string replace_string( string str, string pattern, string replace, int first, int last )",
-          "isVariadic": true,
+          "isVariadic": false,
           "parameters": [
             {
               "parameterId": "p0",
@@ -10292,7 +10363,7 @@
           ],
           "arity": {
             "min": 3,
-            "max": null
+            "max": 5
           },
           "returnType": "string"
         }
@@ -10302,7 +10373,7 @@
         "sscanf",
         "strsrch"
       ],
-      "semanticFingerprint": "sha256:9d455f99cdff4a546ca123803dd0c4a0a35f2f9d639279761e54568b9a8f0572"
+      "semanticFingerprint": "sha256:193d8fded7d480724f0e1b8bfec0ced4ee379fcb9970d5dda24b5cae9d77ace6"
     },
     {
       "name": "replaceable",
@@ -14856,5 +14927,5 @@
       "semanticFingerprint": "sha256:b869afb684680dd7c530d8354083555b4a6c5b4688363ccfbca5a65f7b26e723"
     }
   ],
-  "semanticFingerprint": "sha256:b365718465065a9b5799064a65453f3afc2fc9feb48aafebd991bd4752efa640"
+  "semanticFingerprint": "sha256:21adfdfbd50ad6596c196f09a7614e7fd21e65a16b27fb8cb434f6ae9a350c52"
 }
