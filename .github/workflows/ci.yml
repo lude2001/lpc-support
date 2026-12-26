@@ -215,6 +215,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Configure Homebrew ICU
+        run: echo "ICU_ROOT=$(brew --prefix icu4c)" >> "$GITHUB_ENV"
+
       - name: Configure maintained FluffOS
         run: >-
           cmake -S "$LPC_FLUFFOS_ROOT" -B "$LPC_FLUFFOS_ROOT/build-ci"
