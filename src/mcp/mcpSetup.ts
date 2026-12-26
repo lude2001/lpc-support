@@ -17,6 +17,7 @@ export type McpConfigTarget = 'cursor' | 'workspace';
 export interface McpServerEntry {
     command: string;
     args: string[];
+    env?: Record<string, string>;
 }
 
 export interface McpCheck {
@@ -43,11 +44,52 @@ export type StaticMcpProbe = (
     projectRoot: string
 ) => Promise<McpProbeResult>;
 
-export function createMcpServerEntry(command: string, projectRoot: string): McpServerEntry {
+export function createMcpServerEntry(
+    command: string,
+    projectRoot: string,
+    env?: Record<string, string>
+): McpServerEntry {
     return {
         command,
-        args: ['--mcp', '--project', projectRoot]
+        args: ['--mcp', '--project', projectRoot],
+        ...(env ? { env } : {})
     };
+}
+
+export async function clearMcpRuntimeEnvironment(configPath: string): Promise<void> {
+    if (!fs.existsSync(configPath)) {
+        return;
+    }
+    const raw = await fs.promises.readFile(configPath, 'utf8');
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('MCP configuration must be a JSON object.');
+    }
+    const config = parsed as Record<string, unknown>;
+    const servers = config.mcpServers;
+    if (servers === undefined) {
+        return;
+    }
+    if (!servers || typeof servers !== 'object' || Array.isArray(servers)) {
+        throw new Error('MCP configuration mcpServers must be a JSON object.');
+    }
+    const lpc = (servers as Record<string, unknown>).lpc;
+    if (!lpc || typeof lpc !== 'object' || Array.isArray(lpc)) {
+        return;
+    }
+    const entry = lpc as Record<string, unknown>;
+    const env = entry.env;
+    if (!env || typeof env !== 'object' || Array.isArray(env)) {
+        return;
+    }
+    const nextEnv = { ...(env as Record<string, unknown>) };
+    delete nextEnv.LPC_MCP_AUTH_FILE;
+    if (Object.keys(nextEnv).length > 0) {
+        entry.env = nextEnv;
+    } else {
+        delete entry.env;
+    }
+    await fs.promises.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
 }
 
 export function serializeMcpConfig(entry: McpServerEntry): string {

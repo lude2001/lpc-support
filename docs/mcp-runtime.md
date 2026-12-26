@@ -9,6 +9,32 @@ The five [static tools](mcp-definition.md) work independently with no runtime co
 即使仅编译，首次加载也可能触发初始化。重载可能销毁旧对象及其状态。不要授权生产服。
 编辑器原有本地及 HTTP 编译配置保持独立，项目内的 `lpc-support.json` 不授予任何运行时权限。
 
+## Extension activation / 扩展启用流程
+
+Static MCP does not use this document's runtime policy. The five static tools work without
+`LPC_MCP_AUTH_FILE`, a driver PID or a runtime grant.
+
+静态 MCP 不使用本文档的运行时策略。五项静态工具无需 `LPC_MCP_AUTH_FILE`、driver PID 或运行时授权。
+
+For an existing local development policy, run **LPC: Enable LPC Local Runtime Tools**.
+The extension imports the policy entry matching the current workspace into a user-local
+activation file and writes `LPC_MCP_AUTH_FILE` into the selected MCP configuration.
+Only `compile` and `test` are copied. `reload` and debugger settings are removed from the
+activation file. Run **LPC: Disable LPC Local Runtime Tools** to remove the activation file
+and the environment entry from the selected MCP configuration.
+
+对于已有的本机开发策略，运行 **LPC: 启用 LPC 本地运行时工具**。
+扩展会把匹配当前工作区的策略复制到用户目录，并在所选 MCP 配置中写入
+`LPC_MCP_AUTH_FILE`。只复制 `compile` 和 `test`，从启用文件中移除 `reload` 和调试配置。
+运行 **LPC: 停用 LPC 本地运行时工具** 可以删除启用文件及所选 MCP 配置中的环境变量。
+
+The first implementation accepts the existing policy file from the process environment or
+asks you to select it. It does not ask you to re-enter PID or process creation time. A later
+driver capability handshake can replace this migration input with automatic discovery.
+
+第一版启用流程优先使用进程环境中的已有策略文件，否则提示选择该文件。
+它不会要求重新填写 PID 或进程创建时间。后续接入驱动能力握手后，可以进一步改成自动发现。
+
 ## Setup / 配置
 
 1. Start a dedicated driver with an absolute `mudlib directory` matching the MCP project root.

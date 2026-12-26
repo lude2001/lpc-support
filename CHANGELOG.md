@@ -6,6 +6,8 @@
 
 - Added `LPC: Configure LPC MCP` and `LPC: Validate LPC MCP Setup`. The setup assistant can copy a portable read-only stdio entry or create/update `.cursor/mcp.json` and `.mcp.json`; validation checks the workspace, Rust sidecar, project configuration and all five static tools without writing runtime or debug credentials.
 - 新增 `LPC: 配置 LPC MCP` 和 `LPC: 验证 LPC MCP 配置`。配置助手可以复制可移植的只读 stdio 配置，或创建/更新 `.cursor/mcp.json` 与 `.mcp.json`；验证会检查工作区、Rust sidecar、项目配置和五项静态工具，不会写入运行时或调试授权信息。
+- Added one-click local runtime activation. Static MCP remains available without `LPC_MCP_AUTH_FILE`; the activation flow imports only `compile` and `test` from an existing local policy, while reload and debugging remain separately protected.
+- 新增本地运行时工具的一次启用流程。静态 MCP 不再依赖 `LPC_MCP_AUTH_FILE`；启用流程只从现有本机策略导入 `compile` 和 `test`，重载和调试继续单独保护。
 
 ## [0.64.1]
 

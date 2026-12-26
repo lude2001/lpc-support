@@ -196,6 +196,16 @@
         "category": "%commands.category.lpc%"
       },
       {
+        "command": "lpc.enableLocalRuntimeTools",
+        "title": "%commands.lpc.enableLocalRuntimeTools.title%",
+        "category": "%commands.category.lpc%"
+      },
+      {
+        "command": "lpc.disableLocalRuntimeTools",
+        "title": "%commands.lpc.disableLocalRuntimeTools.title%",
+        "category": "%commands.category.lpc%"
+      },
+      {
         "command": "lpc.showFunctionDoc",
         "title": "%commands.lpc.showFunctionDoc.title%",
         "category": "%commands.category.lpc%",

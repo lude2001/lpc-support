@@ -139,6 +139,10 @@ If you only need language features, `compile` can be omitted. If you want runtim
 
 ## MCP tools
 
+Run **LPC: Configure LPC MCP** to copy or write a read-only stdio configuration. Run
+**LPC: Validate LPC MCP Setup** to check the sidecar, project configuration and five static tools.
+Static MCP does not read `LPC_MCP_AUTH_FILE` and does not require a runtime driver grant.
+
 To use breakpoints, Watch, exception filters or browse live objects, see
 [Attach an editor to FluffOS](docs/editor-debug.md). Debugging is opt-in and local to Windows.
 
@@ -150,8 +154,9 @@ cache outside the project speeds up subsequent launches.
 See the [stdio setup and tool contract](docs/mcp-definition.md).
 
 On Windows, [optional development tools](docs/mcp-runtime.md) can compile,
-test and reload individual files on a local FluffOS test instance. Each operation
-requires a separate grant outside the project. Reloading can destroy live state.
+test and reload individual files on a local FluffOS test instance. Run **LPC: Enable LPC Local Runtime Tools**
+once to enable compile and test from an existing local development policy. **LPC: Disable LPC Local Runtime Tools**
+removes that local activation. Reload and debugging still require separate confirmation. Reloading can destroy live state.
 
 [Runtime debugging](docs/mcp-debug.md) requires a separate Windows loopback DAP grant
 and a live heartbeat. Use only an isolated development instance. A breakpoint stops
@@ -172,7 +177,7 @@ FluffOS driver build lacks the underlying capability.
 | Editor attach and loaded-object browser | VS Code / Cursor DAP | Yes | No | No |
 
 The Windows-only MCP runtime path uses the local development driver's named-pipe
-compile service, external authorization and loopback identity checks. The locally
+compile service, one-time local runtime activation and loopback identity checks. The locally
 maintained FluffOS driver also has a native plain-TCP DAP implementation, but this
 extension does not currently enable its runtime or editor-debug path outside Windows.
 Existing editor compilation backends remain separate from the MCP runtime matrix.

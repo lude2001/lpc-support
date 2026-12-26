@@ -19,6 +19,8 @@
   "commands.lpc.initProjectConfig.title": "初始化 LPC 项目配置",
   "commands.lpc.configureMcp.title": "配置 LPC MCP",
   "commands.lpc.validateMcpSetup.title": "验证 LPC MCP 配置",
+  "commands.lpc.enableLocalRuntimeTools.title": "启用 LPC 本地运行时工具",
+  "commands.lpc.disableLocalRuntimeTools.title": "停用 LPC 本地运行时工具",
   "commands.lpc.showFunctionDoc.title": "显示函数文档面板",
   "commands.lpc.showAnalysisInspector.title": "打开 LPC 分析查看器",
   "commands.lpc.rebuildWorkspaceIndex.title": "重建 LPC 工作区索引",
