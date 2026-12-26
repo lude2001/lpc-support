@@ -8,8 +8,8 @@
 - 新增 `LPC: 配置 LPC MCP` 和 `LPC: 验证 LPC MCP 配置`。配置助手可以复制可移植的只读 stdio 配置，或创建/更新 `.cursor/mcp.json` 与 `.mcp.json`；验证会检查工作区、Rust sidecar、项目配置和五项静态工具，不会写入运行时或调试授权信息。
 - Added one-click local runtime activation. Static MCP remains available without `LPC_MCP_AUTH_FILE`; the activation flow imports only `compile` and `test` from an existing local policy, while reload and debugging remain separately protected.
 - 新增本地运行时工具的一次启用流程。静态 MCP 不再依赖 `LPC_MCP_AUTH_FILE`；启用流程只从现有本机策略导入 `compile` 和 `test`，重载和调试继续单独保护。
-- Added the first stage-six transport abstraction. Windows keeps the named-pipe compile service, while the maintained driver and Rust sidecar now share a Unix domain socket path for Linux and macOS. Those platforms remain pending native CI and real-project release validation.
-- 新增阶段六第一批 transport 抽象。Windows 保留命名管道编译服务，维护版 driver 与 Rust sidecar 已为 Linux/macOS 共用 Unix domain socket 路径。两个平台仍需等待原生 CI 和真实项目发布回归。
+- Added the first stage-six transport abstraction. Windows keeps the named-pipe compile service, while the maintained driver and Rust sidecar now share a Unix domain socket path for Linux and macOS. Medicus Debian 13 now has a native Linux `driver` and `lpccp` build, plus an isolated Jianghu Yingjie Zhuan compile, reload and Telnet regression. The Linux Rust sidecar release build and macOS native validation remain pending.
+- 新增阶段六第一批 transport 抽象。Windows 保留命名管道编译服务，维护版 driver 与 Rust sidecar 已为 Linux/macOS 共用 Unix domain socket 路径。Medicus Debian 13 已完成 Linux 原生 `driver`、`lpccp` 构建，以及江湖英杰传隔离实例中的编译、重载和 Telnet 真实回归。Linux Rust sidecar 发布构建和 macOS 原生验证仍待完成。
 
 ## [0.64.2]
 

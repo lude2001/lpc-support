@@ -1,6 +1,6 @@
 # LPC MCP 与本地 FluffOS 驱动协同方案
 
-状态：阶段一至阶段五已实现并完成本地验证，阶段六第一批 transport 已实现，等待 Linux/macOS 原生 CI 和真实项目回归。
+状态：阶段一至阶段五已实现并完成本地验证，阶段六第一批 transport 已实现。Medicus 已完成 Linux 原生 driver/lpccp 构建和江湖英杰传真实项目回归，Linux Rust sidecar 发布构建与 macOS 原生验证仍待完成。
 
 ## 1. 目标
 
@@ -213,7 +213,7 @@
 
 ### 阶段六，按需增加跨平台运行时传输
 
-阶段六第一批先统一 compile service 协议和本地 transport，目标是让 Linux 和 macOS 可以复用现有的编译、测试和受控重载流程。当前发布矩阵仍保持 Linux/macOS 运行时为“待验”，直到原生构建和真实项目回归完成。
+阶段六第一批先统一 compile service 协议和本地 transport，目标是让 Linux 和 macOS 可以复用现有的编译、测试和受控重载流程。Medicus 已完成 Linux 原生维护版 driver/lpccp 构建，并使用江湖英杰传隔离实例验证了编译、已加载对象重载和 Telnet 工作流。完整发布矩阵仍需 Linux Rust sidecar 发布构建和 macOS 原生回归。
 
 - Windows named pipe
 - Linux Unix domain socket
@@ -227,7 +227,7 @@
 - Rust sidecar 在 Unix 平台读取同一份策略，校验 `lpccp`、driver 进程和 socket 身份后再提供运行时工具。
 - 不新增 driver 自动发现或 capability handshake。
 
-下一批工作是 Linux/macOS 原生构建、跨平台 `lpccp` smoke、真实 LPC 项目回归和调试通道验证。只有这些证据完成后，才能更新平台能力矩阵。
+下一批工作是 Linux Rust sidecar 原生发布构建、macOS 原生 transport 回归和跨平台调试通道验证。完成这些证据后，再更新平台能力矩阵。
 
 ## 6. 安全边界
 
@@ -265,9 +265,9 @@
 
 ## 9. 下一步执行顺序
 
-1. 在 Linux 原生环境完成 compile service、`lpccp` 和 sidecar 的 transport 回归。
+1. 在 Linux 原生环境完成 Rust sidecar 发布构建，并把现有 driver/lpccp 结果接入 CI。
 2. 在 macOS 原生环境重复 transport 回归，并补充 socket 权限和进程身份检查。
-3. 使用真实 LPC 项目验证编译、测试和受控重载，再评估跨平台调试通道。
+3. 在 Linux/macOS 真实项目上补充 MCP sidecar 端到端验证，再评估跨平台调试通道。
 
 每个阶段单独提交和验证。未经明确授权，不执行推送或生产驱动操作。
 
