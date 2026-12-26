@@ -4,6 +4,7 @@ import * as path from 'path';
 
 export const MCP_RUNTIME_AUTH_ENV = 'LPC_MCP_AUTH_FILE';
 const ACTIVATED_ACTIONS = new Set(['compile', 'test']);
+const RUNTIME_ACTIONS = new Set(['compile', 'test', 'reload']);
 
 interface RuntimeGrant {
     project?: unknown;
@@ -23,9 +24,13 @@ export interface RuntimeActivationResult {
     commandMode: 'system' | 'explicit';
 }
 
+export type RuntimeOptionalAction = 'reload' | 'debug';
+
 export interface RuntimeActivationOptions {
     useSystemCommand: boolean;
     configuredLpccpPath?: string;
+    extraActions?: RuntimeOptionalAction[];
+    preserveExistingActions?: boolean;
 }
 
 function samePath(left: string, right: string): boolean {
@@ -58,6 +63,14 @@ async function readPolicy(policyPath: string): Promise<RuntimePolicy> {
     return parsed as RuntimePolicy;
 }
 
+async function readExistingPolicy(policyPath: string): Promise<RuntimePolicy | undefined> {
+    try {
+        return await readPolicy(policyPath);
+    } catch {
+        return undefined;
+    }
+}
+
 export async function activateLocalRuntimeTools(
     storagePath: string,
     projectRoot: string,
@@ -67,19 +80,47 @@ export async function activateLocalRuntimeTools(
     const sourcePath = path.resolve(sourcePolicyPath);
     const policy = await readPolicy(sourcePath);
     const instances = policy.instances as Record<string, unknown>;
+    const targetPath = activationPath(storagePath, projectRoot);
+    const existingPolicy = options.preserveExistingActions
+        ? await readExistingPolicy(targetPath)
+        : undefined;
+    const requestedExtras = new Set(options.extraActions ?? []);
     const selected: Record<string, RuntimeGrant> = {};
+    const selectedActions = new Set<string>();
 
     for (const [name, value] of Object.entries(instances)) {
         if (!isRecord(value) || typeof value.project !== 'string' || !samePath(value.project, projectRoot)) {
             continue;
         }
-        const allowed = Array.isArray(value.allow)
-            ? value.allow.filter((action): action is string => typeof action === 'string' && ACTIVATED_ACTIONS.has(action))
+        const sourceAllowed = Array.isArray(value.allow)
+            ? value.allow.filter((action): action is string => typeof action === 'string')
             : [];
-        if (allowed.length === 0) {
+        const existing = existingPolicy?.instances && isRecord(existingPolicy.instances)
+            ? existingPolicy.instances[name]
+            : undefined;
+        const existingAllowed = isRecord(existing) && Array.isArray(existing.allow)
+            ? existing.allow.filter((action): action is string => typeof action === 'string')
+            : [];
+        const allowed = new Set<string>(sourceAllowed.filter((action) => ACTIVATED_ACTIONS.has(action)));
+        if (options.preserveExistingActions) {
+            for (const action of existingAllowed) {
+                if (RUNTIME_ACTIONS.has(action) && sourceAllowed.includes(action)) {
+                    allowed.add(action);
+                }
+            }
+        }
+        for (const action of requestedExtras) {
+            if (action === 'reload' && sourceAllowed.includes(action)) {
+                allowed.add(action);
+            }
+        }
+        const includeDebug = requestedExtras.has('debug')
+            ? isRecord(value.debug)
+            : options.preserveExistingActions && isRecord(existing) && isRecord(existing.debug) && isRecord(value.debug);
+        if (allowed.size === 0 && !includeDebug) {
             continue;
         }
-        if (!options.useSystemCommand) {
+        if (!options.useSystemCommand && allowed.size > 0) {
             if (!options.configuredLpccpPath
                 || typeof value.lpccp !== 'string'
                 || !samePath(value.lpccp, options.configuredLpccpPath)) {
@@ -87,16 +128,21 @@ export async function activateLocalRuntimeTools(
             }
         }
         const withoutDebug = Object.fromEntries(
-            Object.entries(value).filter(([key]) => key !== 'debug' && key !== 'allow')
+            Object.entries(value).filter(([key]) => key !== 'allow' && (key !== 'debug' || includeDebug))
         );
-        selected[name] = { ...withoutDebug, allow: [...new Set(allowed)] };
+        selected[name] = { ...withoutDebug, allow: [...allowed] };
+        for (const action of allowed) {
+            selectedActions.add(action);
+        }
+        if (includeDebug) {
+            selectedActions.add('debug');
+        }
     }
 
     if (Object.keys(selected).length === 0) {
         throw new Error('The selected policy has no compile/test grant for this workspace.');
     }
 
-    const targetPath = activationPath(storagePath, projectRoot);
     await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
     const temporaryPath = `${targetPath}.${process.pid}.tmp`;
     await fs.promises.writeFile(
@@ -113,7 +159,7 @@ export async function activateLocalRuntimeTools(
         policyPath: targetPath,
         sourcePolicyPath: sourcePath,
         instanceNames: Object.keys(selected),
-        actions: ['compile', 'test'],
+        actions: [...selectedActions].sort(),
         commandMode: options.useSystemCommand ? 'system' : 'explicit'
     };
 }

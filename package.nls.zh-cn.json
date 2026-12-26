@@ -21,6 +21,8 @@
   "commands.lpc.validateMcpSetup.title": "验证 LPC MCP 配置",
   "commands.lpc.enableLocalRuntimeTools.title": "启用 LPC 本地运行时工具",
   "commands.lpc.disableLocalRuntimeTools.title": "停用 LPC 本地运行时工具",
+  "commands.lpc.confirmLocalRuntimeReload.title": "确认 LPC 本地运行时重载",
+  "commands.lpc.confirmLocalRuntimeDebug.title": "确认 LPC 本地运行时调试",
   "commands.lpc.showFunctionDoc.title": "显示函数文档面板",
   "commands.lpc.showAnalysisInspector.title": "打开 LPC 分析查看器",
   "commands.lpc.rebuildWorkspaceIndex.title": "重建 LPC 工作区索引",

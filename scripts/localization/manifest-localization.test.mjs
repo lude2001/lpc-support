@@ -96,6 +96,8 @@ test('localization references preserve technical identities except the known sni
         'lpc.objects.refresh', 'lpc.objects.filter', 'lpc.objects.previous', 'lpc.objects.next',
         'lpc.startDriver', 'lpc.showVariables', 'lpc.scanFolder', 'lpc.compileFile', 'lpc.compileFolder',
         'lpc.manageCompilation', 'lpc.configureSimulatedEfuns', 'lpc.initProjectConfig',
+        'lpc.configureMcp', 'lpc.validateMcpSetup', 'lpc.enableLocalRuntimeTools', 'lpc.disableLocalRuntimeTools',
+        'lpc.confirmLocalRuntimeReload', 'lpc.confirmLocalRuntimeDebug',
         'lpc.showFunctionDoc', 'lpc.showAnalysisInspector', 'lpc.rebuildWorkspaceIndex',
         'lpc.generateJavadoc', 'lpc.errorTree.refresh', 'lpc.errorTree.clear',
         'lpc.errorTree.openErrorLocation', 'lpc.errorTree.copyError'

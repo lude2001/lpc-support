@@ -9,6 +9,13 @@
 - Added one-click local runtime activation. Static MCP remains available without `LPC_MCP_AUTH_FILE`; the activation flow imports only `compile` and `test` from an existing local policy, while reload and debugging remain separately protected.
 - 新增本地运行时工具的一次启用流程。静态 MCP 不再依赖 `LPC_MCP_AUTH_FILE`；启用流程只从现有本机策略导入 `compile` 和 `test`，重载和调试继续单独保护。
 
+## [0.64.2]
+
+- Added separate confirmation commands for local runtime reload and debugging. The base activation still enables only compile and test, while MCP tool enumeration follows the current user-local policy after the MCP server is reloaded.
+- 新增本地运行时重载和调试的独立确认命令。基础启用仍只开放编译和测试，重载 MCP server 后，工具列表会按照当前用户本地策略动态变化。
+- Added a real Jianghu Yingjie Zhuan regression covering static MCP independence, compile, `dev_test`, confirmed reload, debugger attach, status polling, disconnect and heartbeat recovery. Temporary driver configuration and test files are removed after the run.
+- 使用江湖英杰传完成真实回归，覆盖静态 MCP 独立可用、编译、`dev_test`、确认后的重载、调试附加、状态读取、断开和心跳恢复。临时 driver 配置和测试文件在回归结束后清理。
+
 ## [0.64.1]
 
 - Fixed definition navigation, hover and completion for statically resolvable `model_get(...)` object methods when UTF-8 content appears near the model registry entry. Added regression coverage for direct chains and assigned model variables.

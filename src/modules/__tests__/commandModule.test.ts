@@ -86,6 +86,8 @@ describe('registerCommands', () => {
         'lpc.validateMcpSetup',
         'lpc.enableLocalRuntimeTools',
         'lpc.disableLocalRuntimeTools',
+        'lpc.confirmLocalRuntimeReload',
+        'lpc.confirmLocalRuntimeDebug',
         'lpc.renameVarToSnakeCase',
         'lpc.renameVarToCamelCase',
         'lpc.generateJavadoc'
@@ -405,7 +407,12 @@ describe('registerCommands', () => {
             '/mock/storage',
             'D:/workspace',
             'D:/legacy-policy.json',
-            { useSystemCommand: true, configuredLpccpPath: undefined }
+            {
+                useSystemCommand: true,
+                configuredLpccpPath: undefined,
+                extraActions: [],
+                preserveExistingActions: false
+            }
         );
         expect(mcpSetup.writeMcpConfigFile).toHaveBeenCalledWith(
             path.join('D:/workspace', '.mcp.json'),
@@ -446,6 +453,63 @@ describe('registerCommands', () => {
         expect(mcpSetup.clearMcpRuntimeEnvironment).toHaveBeenCalledWith(
             path.join('D:/workspace', '.cursor', 'mcp.json')
         );
+    });
+
+    test('confirmLocalRuntimeReload requires confirmation and adds reload to the activation', async () => {
+        const runtimeActivation = jest.requireMock('../../mcp/runtimeActivation') as {
+            activateLocalRuntimeTools: jest.MockedFunction<(...args: any[]) => Promise<any>>;
+        };
+        const mcpSetup = jest.requireMock('../../mcp/mcpSetup') as {
+            writeMcpConfigFile: jest.Mock;
+        };
+        projectConfigService.getCompileConfigForWorkspace.mockResolvedValueOnce({
+            mode: 'local',
+            local: { useSystemCommand: true }
+        });
+        runtimeActivation.activateLocalRuntimeTools.mockResolvedValueOnce({
+            policyPath: 'C:/Users/test/mcp-runtime.json',
+            sourcePolicyPath: 'C:/Users/test/legacy-policy.json',
+            instanceNames: ['dev'],
+            actions: ['compile', 'test', 'reload'],
+            commandMode: 'system'
+        });
+        registerCommands(registry, context);
+        const handlers = getRegisteredHandlers();
+        (vscode.workspace as any).workspaceFolders = [{ uri: { fsPath: 'D:/workspace' } }];
+        (vscode.window.showWarningMessage as LooseMock).mockResolvedValueOnce(vscode.l10n.t('Confirm'));
+        (vscode.window.showOpenDialog as LooseMock).mockResolvedValueOnce([{ fsPath: 'D:/legacy-policy.json' }]);
+        (vscode.window.showQuickPick as LooseMock).mockResolvedValueOnce({ target: 'workspace' });
+
+        await handlers.get('lpc.confirmLocalRuntimeReload')?.();
+
+        expect(runtimeActivation.activateLocalRuntimeTools).toHaveBeenCalledWith(
+            '/mock/storage',
+            'D:/workspace',
+            'D:/legacy-policy.json',
+            {
+                useSystemCommand: true,
+                configuredLpccpPath: undefined,
+                extraActions: ['reload'],
+                preserveExistingActions: true
+            }
+        );
+        expect(mcpSetup.writeMcpConfigFile).toHaveBeenCalledWith(
+            path.join('D:/workspace', '.mcp.json'),
+            expect.objectContaining({ env: { LPC_MCP_AUTH_FILE: 'C:/Users/test/mcp-runtime.json' } })
+        );
+    });
+
+    test('confirmLocalRuntimeDebug stops before policy selection when not confirmed', async () => {
+        registerCommands(registry, context);
+        const handlers = getRegisteredHandlers();
+        (vscode.workspace as any).workspaceFolders = [{ uri: { fsPath: 'D:/workspace' } }];
+        (vscode.window.showWarningMessage as LooseMock).mockResolvedValueOnce(undefined);
+
+        await handlers.get('lpc.confirmLocalRuntimeDebug')?.();
+
+        expect(vscode.window.showOpenDialog).not.toHaveBeenCalled();
+        expect((jest.requireMock('../../mcp/runtimeActivation') as any).activateLocalRuntimeTools)
+            .not.toHaveBeenCalled();
     });
 
     test('manageCompilation toggles local system command in project config', async () => {

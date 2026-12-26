@@ -21,6 +21,8 @@
   "commands.lpc.validateMcpSetup.title": "Validate LPC MCP Setup",
   "commands.lpc.enableLocalRuntimeTools.title": "Enable LPC Local Runtime Tools",
   "commands.lpc.disableLocalRuntimeTools.title": "Disable LPC Local Runtime Tools",
+  "commands.lpc.confirmLocalRuntimeReload.title": "Confirm LPC Local Runtime Reload",
+  "commands.lpc.confirmLocalRuntimeDebug.title": "Confirm LPC Local Runtime Debugging",
   "commands.lpc.showFunctionDoc.title": "Show Function Documentation",
   "commands.lpc.showAnalysisInspector.title": "Open LPC Analysis Inspector",
   "commands.lpc.rebuildWorkspaceIndex.title": "Rebuild LPC Workspace Index",

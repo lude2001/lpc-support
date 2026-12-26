@@ -22,7 +22,8 @@ import {
 import {
     activateLocalRuntimeTools,
     disableLocalRuntimeTools,
-    MCP_RUNTIME_AUTH_ENV
+    MCP_RUNTIME_AUTH_ENV,
+    type RuntimeOptionalAction
 } from '../mcp/runtimeActivation';
 import { getLpcprjStartCommand, hasLpcprjCommand } from '../utils/lpcprj';
 
@@ -232,7 +233,10 @@ export function registerCommands(
         }
     });
 
-    register(context, 'lpc.enableLocalRuntimeTools', async () => {
+    const configureRuntimeCapabilities = async (
+        extraActions: RuntimeOptionalAction[] = [],
+        preserveExistingActions = false
+    ): Promise<void> => {
         const workspaceRoot = await resolveProjectConfigWorkspaceRoot();
         if (!workspaceRoot) {
             return;
@@ -247,9 +251,25 @@ export function registerCommands(
         const configuredLpccpPath = compileConfig.local?.lpccpPath
             ? projectConfigService.resolveWorkspacePath(workspaceRoot, compileConfig.local.lpccpPath)
             : undefined;
-        if (!useSystemCommand && !configuredLpccpPath) {
+        if (!useSystemCommand && !configuredLpccpPath
+            && !(extraActions.length > 0 && extraActions.every((action) => action === 'debug'))) {
             vscode.window.showWarningMessage(vscode.l10n.t('Set compile.local.lpccpPath before enabling local runtime tools.'));
             return;
+        }
+
+        if (extraActions.length > 0) {
+            const actionText = extraActions.includes('reload')
+                ? vscode.l10n.t('reload live LPC objects')
+                : vscode.l10n.t('attach a debugger that can pause the driver');
+            const confirm = vscode.l10n.t('Confirm');
+            const confirmed = await vscode.window.showWarningMessage(
+                vscode.l10n.t('This will enable permission to {0}. The operation can change or pause the local driver. Continue?', actionText),
+                { modal: true },
+                confirm
+            );
+            if (confirmed !== confirm) {
+                return;
+            }
         }
 
         let runtime: ReturnType<typeof resolveLanguageServerRuntime>;
@@ -275,18 +295,23 @@ export function registerCommands(
             return;
         }
 
+        const actionDescription = extraActions.includes('reload')
+            ? vscode.l10n.t('Enable reload in the selected MCP configuration.')
+            : extraActions.includes('debug')
+                ? vscode.l10n.t('Enable debugger tools in the selected MCP configuration.')
+                : vscode.l10n.t('Enable compile and test for this local development driver.');
         const selected = await vscode.window.showQuickPick<McpConfigTargetQuickPickItem>([
             {
-                label: vscode.l10n.t('Enable runtime tools in Cursor project MCP configuration'),
-                description: vscode.l10n.t('Enable compile and test for this local development driver.'),
+                label: vscode.l10n.t('Use Cursor project MCP configuration'),
+                description: actionDescription,
                 target: 'cursor'
             },
             {
-                label: vscode.l10n.t('Enable runtime tools in portable workspace MCP configuration'),
-                description: vscode.l10n.t('Enable compile and test for this local development driver.'),
+                label: vscode.l10n.t('Use portable workspace MCP configuration'),
+                description: actionDescription,
                 target: 'workspace'
             }
-        ], { placeHolder: vscode.l10n.t('Choose where to enable local runtime tools') });
+        ], { placeHolder: vscode.l10n.t('Choose where to update local runtime tools') });
         if (!selected || selected.target === 'clipboard') {
             return;
         }
@@ -297,7 +322,7 @@ export function registerCommands(
                 context.globalStoragePath,
                 workspaceRoot,
                 sourcePolicyPath,
-                { useSystemCommand, configuredLpccpPath }
+                { useSystemCommand, configuredLpccpPath, extraActions, preserveExistingActions }
             );
             activationPolicyPath = activation.policyPath;
             const configPath = getMcpConfigPath(workspaceRoot, selected.target);
@@ -305,17 +330,30 @@ export function registerCommands(
                 [MCP_RUNTIME_AUTH_ENV]: activation.policyPath
             });
             await writeMcpConfigFile(configPath, entry);
+            const actionSummary = activation.actions.join(', ');
             vscode.window.showInformationMessage(
-                vscode.l10n.t('Enabled local compile and test tools for {0}. Reload and debug still require separate confirmation.', activation.instanceNames.join(', '))
+                vscode.l10n.t('Enabled local runtime capabilities ({0}) for {1}. Reload the MCP server to refresh its tool list.', actionSummary, activation.instanceNames.join(', '))
             );
         } catch (error) {
             if (activationPolicyPath) {
                 await disableLocalRuntimeTools(context.globalStoragePath, workspaceRoot).catch(() => undefined);
             }
             vscode.window.showErrorMessage(
-                vscode.l10n.t('Failed to enable local runtime tools: {0}', error instanceof Error ? error.message : String(error))
+                vscode.l10n.t('Failed to update local runtime tools: {0}', error instanceof Error ? error.message : String(error))
             );
         }
+    };
+
+    register(context, 'lpc.enableLocalRuntimeTools', async () => {
+        await configureRuntimeCapabilities();
+    });
+
+    register(context, 'lpc.confirmLocalRuntimeReload', async () => {
+        await configureRuntimeCapabilities(['reload'], true);
+    });
+
+    register(context, 'lpc.confirmLocalRuntimeDebug', async () => {
+        await configureRuntimeCapabilities(['debug'], true);
     });
 
     register(context, 'lpc.disableLocalRuntimeTools', async () => {

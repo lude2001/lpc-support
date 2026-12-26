@@ -81,6 +81,77 @@ describe('local runtime activation', () => {
         })).rejects.toThrow('no compile/test grant');
     });
 
+    test('explicit reload confirmation keeps compile/test and adds only reload', async () => {
+        const result = await activateLocalRuntimeTools(storage, root, sourcePolicy, {
+            useSystemCommand: true,
+            extraActions: ['reload']
+        });
+        const policy = JSON.parse(fs.readFileSync(result.policyPath, 'utf8'));
+
+        expect(result.actions).toEqual(['compile', 'reload', 'test']);
+        expect(policy.instances.dev.allow).toEqual(['compile', 'test', 'reload']);
+        expect(policy.instances.dev.debug).toBeUndefined();
+    });
+
+    test('debug confirmation can create a debug-only grant without lpccp', async () => {
+        fs.writeFileSync(sourcePolicy, JSON.stringify({
+            instances: {
+                dev: {
+                    project: root,
+                    config: path.join(root, 'config.hell'),
+                    driver: 'C:/tools/driver.exe',
+                    pid: 42,
+                    started: '100',
+                    directories: ['checks'],
+                    allow: [],
+                    debug: { port: 4711, token: 'secret', heartbeat: 'data/pulse' }
+                }
+            }
+        }));
+
+        const result = await activateLocalRuntimeTools(storage, root, sourcePolicy, {
+            useSystemCommand: false,
+            extraActions: ['debug']
+        });
+        const policy = JSON.parse(fs.readFileSync(result.policyPath, 'utf8'));
+
+        expect(result.actions).toEqual(['debug']);
+        expect(policy.instances.dev.allow).toEqual([]);
+        expect(policy.instances.dev.debug).toEqual({ port: 4711, token: 'secret', heartbeat: 'data/pulse' });
+    });
+
+    test('preserving existing optional actions does not retain a revoked source grant', async () => {
+        await activateLocalRuntimeTools(storage, root, sourcePolicy, {
+            useSystemCommand: true,
+            extraActions: ['reload']
+        });
+        fs.writeFileSync(sourcePolicy, JSON.stringify({
+            instances: {
+                dev: {
+                    project: root,
+                    lpccp: 'C:/tools/lpccp.exe',
+                    config: path.join(root, 'config.hell'),
+                    driver: 'C:/tools/driver.exe',
+                    pid: 42,
+                    started: '100',
+                    directories: ['checks'],
+                    allow: ['compile', 'test'],
+                    debug: { port: 4711, token: 'secret', heartbeat: 'data/pulse' }
+                }
+            }
+        }));
+
+        const result = await activateLocalRuntimeTools(storage, root, sourcePolicy, {
+            useSystemCommand: true,
+            preserveExistingActions: true
+        });
+        const policy = JSON.parse(fs.readFileSync(result.policyPath, 'utf8'));
+
+        expect(result.actions).toEqual(['compile', 'test']);
+        expect(policy.instances.dev.allow).toEqual(['compile', 'test']);
+        expect(policy.instances.dev.debug).toBeUndefined();
+    });
+
     test('rejects a policy without compile or test for the current project', async () => {
         fs.writeFileSync(sourcePolicy, JSON.stringify({
             instances: { dev: { project: root, allow: ['reload'] } }

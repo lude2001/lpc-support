@@ -19,14 +19,24 @@ Static MCP does not use this document's runtime policy. The five static tools wo
 For an existing local development policy, run **LPC: Enable LPC Local Runtime Tools**.
 The extension imports the policy entry matching the current workspace into a user-local
 activation file and writes `LPC_MCP_AUTH_FILE` into the selected MCP configuration.
-Only `compile` and `test` are copied. `reload` and debugger settings are removed from the
-activation file. Run **LPC: Disable LPC Local Runtime Tools** to remove the activation file
-and the environment entry from the selected MCP configuration.
+Only `compile` and `test` are enabled by this command. Run **LPC: Confirm LPC Local Runtime Reload**
+when a specific reload is planned. Run **LPC: Confirm LPC Local Runtime Debugging** before creating
+an independent debugger session. Both commands show a modal confirmation and retain only capabilities
+still allowed by the source policy. Run **LPC: Disable LPC Local Runtime Tools** to remove the activation
+file and the environment entry from the selected MCP configuration.
 
 对于已有的本机开发策略，运行 **LPC: 启用 LPC 本地运行时工具**。
 扩展会把匹配当前工作区的策略复制到用户目录，并在所选 MCP 配置中写入
-`LPC_MCP_AUTH_FILE`。只复制 `compile` 和 `test`，从启用文件中移除 `reload` 和调试配置。
+`LPC_MCP_AUTH_FILE`。这个命令只启用 `compile` 和 `test`。
+准备执行特定重载时运行 **LPC: 确认 LPC 本地运行时重载**，准备建立独立调试会话时运行
+**LPC: 确认 LPC 本地运行时调试**。两个命令都会弹出模态确认，并且只保留源策略仍允许的能力。
 运行 **LPC: 停用 LPC 本地运行时工具** 可以删除启用文件及所选 MCP 配置中的环境变量。
+
+After changing the activation policy, reload the MCP server in VS Code, Cursor or the current MCP client.
+The server reads the policy on each tool-list request, so the visible tools follow the current policy.
+
+更新启用策略后，请在 VS Code、Cursor 或当前 MCP 客户端中重载 MCP server。
+server 会在每次工具列表请求时重新读取策略，因此显示的工具会随当前策略变化。
 
 The first implementation reuses the existing project compile mode and policy file. It accepts
 the policy path from the process environment or asks you to select it. It does not scan for

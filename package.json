@@ -2,7 +2,7 @@
   "name": "lpc-support",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.64.1",
+  "version": "0.64.2",
   "publisher": "ludexiang",
   "author": {
     "name": "easyCat",
@@ -203,6 +203,16 @@
       {
         "command": "lpc.disableLocalRuntimeTools",
         "title": "%commands.lpc.disableLocalRuntimeTools.title%",
+        "category": "%commands.category.lpc%"
+      },
+      {
+        "command": "lpc.confirmLocalRuntimeReload",
+        "title": "%commands.lpc.confirmLocalRuntimeReload.title%",
+        "category": "%commands.category.lpc%"
+      },
+      {
+        "command": "lpc.confirmLocalRuntimeDebug",
+        "title": "%commands.lpc.confirmLocalRuntimeDebug.title%",
         "category": "%commands.category.lpc%"
       },
       {
@@ -661,6 +671,7 @@
     "test:rust-smoke": "node scripts/rust-lsp-smoke.mjs",
     "test:mcp-smoke": "node scripts/mcp-smoke.mjs",
     "test:driver-integration": "node scripts/driver-integration.mjs",
+    "test:mcp-real-project": "node scripts/mcp-real-project-smoke.mjs",
     "test:dap-smoke": "node scripts/dap-integration.mjs",
     "test:release-soak": "node scripts/dap-integration.mjs --soak",
     "test:ai-acceptance": "node scripts/dap-integration.mjs --codex --interactive",

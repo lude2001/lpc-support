@@ -155,8 +155,9 @@ See the [stdio setup and tool contract](docs/mcp-definition.md).
 
 On Windows, [optional development tools](docs/mcp-runtime.md) can compile,
 test and reload individual files on a local FluffOS test instance. Run **LPC: Enable LPC Local Runtime Tools**
-once to enable compile and test from an existing local development policy. **LPC: Disable LPC Local Runtime Tools**
-removes that local activation. Reload and debugging still require separate confirmation. Reloading can destroy live state.
+once to enable compile and test from an existing local development policy. Use **LPC: Confirm LPC Local Runtime Reload**
+and **LPC: Confirm LPC Local Runtime Debugging** for separately confirmed capabilities. **LPC: Disable LPC Local Runtime Tools**
+removes the local activation. Reloading can destroy live state, and debugging can pause the entire driver.
 
 [Runtime debugging](docs/mcp-debug.md) requires a separate Windows loopback DAP grant
 and a live heartbeat. Use only an isolated development instance. A breakpoint stops
