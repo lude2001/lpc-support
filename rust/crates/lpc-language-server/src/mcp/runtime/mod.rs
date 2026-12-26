@@ -3,6 +3,8 @@ mod process;
 mod protocol;
 #[cfg(test)]
 mod tests;
+#[cfg(not(windows))]
+mod unix;
 #[cfg(windows)]
 mod windows;
 
@@ -151,7 +153,15 @@ impl Grant {
             return Err("ambiguous_target");
         }
         let executable = outside(root, self.lpccp.as_deref().ok_or("invalid_lpccp")?)
-            .filter(|p| p.file_name().is_some_and(|s| s == "lpccp.exe"))
+            .filter(|p| {
+                p.file_name().is_some_and(|s| {
+                    if cfg!(windows) {
+                        s == "lpccp.exe"
+                    } else {
+                        s == "lpccp"
+                    }
+                })
+            })
             .ok_or("invalid_lpccp")?;
         let (driver, started, config) = self.identity(root)?;
         let timeout = self.timeout_ms.unwrap_or(15000);
@@ -247,8 +257,7 @@ impl Launch {
     }
     #[cfg(not(windows))]
     fn check(&self) -> Result<(), &'static str> {
-        let _ = (&self.driver, self.pid, self.started);
-        Err("unsupported_platform")
+        unix::check(self)
     }
 }
 
@@ -271,9 +280,6 @@ impl Runtime {
         let Some(policy) = self.read() else {
             return vec![];
         };
-        if !cfg!(windows) {
-            return vec![];
-        }
         let mut tools = vec![];
         for (action, description) in [
             (

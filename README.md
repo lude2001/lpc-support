@@ -177,10 +177,12 @@ FluffOS driver build lacks the underlying capability.
 | Runtime debugging (13 tools) | MCP debug + DAP | Yes | No | No |
 | Editor attach and loaded-object browser | VS Code / Cursor DAP | Yes | No | No |
 
-The Windows-only MCP runtime path uses the local development driver's named-pipe
-compile service, one-time local runtime activation and loopback identity checks. The locally
-maintained FluffOS driver also has a native plain-TCP DAP implementation, but this
-extension does not currently enable its runtime or editor-debug path outside Windows.
+The released Windows MCP runtime path uses the local development driver's named-pipe
+compile service, one-time local runtime activation and loopback identity checks. The stage-six
+transport also has Unix domain socket support for Linux and macOS in the maintained driver and
+sidecar, pending native CI and real-project regression before those rows are marked supported.
+The locally maintained FluffOS driver also has a native plain-TCP DAP implementation, while the
+extension's runtime and editor-debug release paths outside Windows remain pending validation.
 Existing editor compilation backends remain separate from the MCP runtime matrix.
 
 ## Project Configuration

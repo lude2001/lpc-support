@@ -12,6 +12,7 @@ lpc-analysis.workspace = true
 lpc-formatter.workspace = true
 lpc-preprocessor.workspace = true
 lpc-protocol.workspace = true
+libc = "0.2"
 lsp-server.workspace = true
 notify = "8.2.0"
 serde.workspace = true

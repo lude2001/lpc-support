@@ -1,6 +1,6 @@
 # LPC MCP 与本地 FluffOS 驱动协同方案
 
-状态：阶段一至阶段五已实现并完成本地验证，阶段六按需暂缓。
+状态：阶段一至阶段五已实现并完成本地验证，阶段六第一批 transport 已实现，等待 Linux/macOS 原生 CI 和真实项目回归。
 
 ## 1. 目标
 
@@ -213,13 +213,21 @@
 
 ### 阶段六，按需增加跨平台运行时传输
 
-Linux 和 macOS 的运行时编译服务暂不纳入当前目标。只有在确实需要跨平台运行时能力时，再在本地扩展中增加平台传输后端：
+阶段六第一批先统一 compile service 协议和本地 transport，目标是让 Linux 和 macOS 可以复用现有的编译、测试和受控重载流程。当前发布矩阵仍保持 Linux/macOS 运行时为“待验”，直到原生构建和真实项目回归完成。
 
 - Windows named pipe
 - Linux Unix domain socket
 - macOS Unix domain socket
 
-协议和请求执行器保持不变。Unix socket 需要使用仅当前用户可读写的权限。跨平台实现必须通过对应平台 CI，并使用真实 LPC 项目完成回归后，才能更新平台能力矩阵。
+阶段六第一批实现内容：
+
+- FluffOS compile service 和 `lpccp` 共用同一套换行分隔 JSON 协议和请求执行器。
+- Windows 保留 named pipe，Linux/macOS 使用用户运行时目录下的 Unix domain socket。
+- Unix socket 父目录限制为当前用户，socket 文件限制为当前用户可读写，并在 driver 停止时清理。
+- Rust sidecar 在 Unix 平台读取同一份策略，校验 `lpccp`、driver 进程和 socket 身份后再提供运行时工具。
+- 不新增 driver 自动发现或 capability handshake。
+
+下一批工作是 Linux/macOS 原生构建、跨平台 `lpccp` smoke、真实 LPC 项目回归和调试通道验证。只有这些证据完成后，才能更新平台能力矩阵。
 
 ## 6. 安全边界
 
@@ -257,8 +265,9 @@ Linux 和 macOS 的运行时编译服务暂不纳入当前目标。只有在确�
 
 ## 9. 下一步执行顺序
 
-1. 维护阶段四的确认状态和 MCP server 重载提示。
-2. 在需要 Linux/macOS 运行时能力时，再评估阶段六的 Unix socket 后端。
+1. 在 Linux 原生环境完成 compile service、`lpccp` 和 sidecar 的 transport 回归。
+2. 在 macOS 原生环境重复 transport 回归，并补充 socket 权限和进程身份检查。
+3. 使用真实 LPC 项目验证编译、测试和受控重载，再评估跨平台调试通道。
 
 每个阶段单独提交和验证。未经明确授权，不执行推送或生产驱动操作。
 

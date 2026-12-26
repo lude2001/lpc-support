@@ -181,9 +181,10 @@ Windows 可另行启用[开发服编译、测试和受控重载](docs/mcp-runtim
 | 运行时调试（13 项工具） | MCP 调试 + DAP | 是 | 否 | 否 |
 | 编辑器附加与已加载对象浏览 | VS Code / Cursor DAP | 是 | 否 | 否 |
 
-Windows 专属的 MCP 运行时路径依赖本机开发驱动的命名管道编译服务、本地运行时一次启用和回环身份校验。
-我们维护的 FluffOS 驱动已经具备原生目标上的 plain-TCP DAP 实现，但扩展当前还没有在 Windows
-以外启用运行时或编辑器调试路径。现有编辑器编译后端与 MCP 运行时矩阵相互独立。
+已发布的 Windows MCP 运行时路径依赖本机开发驱动的命名管道编译服务、本地运行时一次启用和回环身份校验。
+阶段六已经在维护版 driver 和 sidecar 中加入 Linux/macOS Unix domain socket transport，等待原生 CI
+和真实项目回归后再把对应矩阵更新为支持。我们维护的 FluffOS 驱动已经具备原生目标上的 plain-TCP DAP
+实现，但 Windows 以外的运行时和编辑器调试发布路径仍在等待验证。现有编辑器编译后端与 MCP 运行时矩阵相互独立。
 
 ## 项目配置
 

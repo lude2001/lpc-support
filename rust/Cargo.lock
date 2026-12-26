@@ -290,6 +290,7 @@ name = "lpc-language-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "libc",
  "lpc-analysis",
  "lpc-formatter",
  "lpc-preprocessor",

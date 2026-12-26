@@ -1,11 +1,16 @@
 # Local FluffOS runtime tools / 本机开发服工具
 
-These tools require Windows and a trusted local FluffOS build with the named-pipe compile service.
+These tools require a trusted local FluffOS build with the maintained compile service.
+Windows uses a named pipe. Linux and macOS use a per-user Unix domain socket in the local
+runtime directory. The Linux/macOS path remains pending native release validation until the
+stage-six CI and real-project regression are complete.
 Use an isolated disposable instance. Even compilation can initialize objects and execute LPC.
 A reload may destruct the previous object and lose state. Never grant production access.
 The five [static tools](mcp-definition.md) work independently with no runtime configuration.
 
-仅适用于带命名管道编译服务的本机 Windows FluffOS 开发版。请使用可信、可销毁的隔离实例。
+适用于带维护版 compile service 的本机 FluffOS 开发版。Windows 使用命名管道，Linux 和 macOS
+使用本机用户运行时目录中的 Unix domain socket。Linux/macOS 路径仍需等待阶段六原生 CI 和真实项目
+回归完成后才能纳入发布矩阵。请使用可信、可销毁的隔离实例。
 即使仅编译，首次加载也可能触发初始化。重载可能销毁旧对象及其状态。不要授权生产服。
 编辑器原有本地及 HTTP 编译配置保持独立，项目内的 `lpc-support.json` 不授予任何运行时权限。
 
