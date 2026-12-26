@@ -217,7 +217,7 @@ jobs:
 
       - name: Configure Homebrew native dependencies
         run: |
-          brew install icu4c jemalloc
+          if ! brew list --formula jemalloc >/dev/null 2>&1; then brew install jemalloc; fi
           ICU_PREFIX="$(brew --prefix icu4c)"
           JEMALLOC_PREFIX="$(brew --prefix jemalloc)"
           echo "ICU_ROOT=$ICU_PREFIX" >> "$GITHUB_ENV"

@@ -13,7 +13,8 @@ const sidecar = requiredPath('LPC_SIDECAR_PATH');
 const fluffosRoot = requiredPath('LPC_FLUFFOS_ROOT');
 const temp = mkdtempSync(path.join(tmpdir(), 'lpc-runtime-native-'));
 const project = path.join(temp, 'project');
-const runtimeDirectory = path.join(temp, 'runtime');
+const runtimeRoot = process.platform === 'win32' ? tmpdir() : '/tmp';
+const runtimeDirectory = mkdtempSync(path.join(runtimeRoot, 'lpc6-'));
 const config = path.join(project, 'etc', 'config.test');
 const policy = path.join(temp, 'runtime-policy.json');
 const target = 'single/tests/mcp_runtime_stage6.c';
@@ -67,6 +68,7 @@ function writeFixture() {
             },
         },
     }), 'utf8');
+    assert.ok(endpoint(id).length < 104, `compile service socket path is too long: ${endpoint(id)}`);
     return { socket: endpoint(id) };
 }
 
@@ -224,5 +226,6 @@ try {
 } finally {
     await stop(sidecarProcess);
     await stop(driverProcess);
+    rmSync(runtimeDirectory, { recursive: true, force: true });
     rmSync(temp, { recursive: true, force: true });
 }
