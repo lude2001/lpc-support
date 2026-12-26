@@ -42,14 +42,12 @@ VSIX 已经内置匹配平台的 Rust sidecar。Release 页面不需要再放一
 `*` Linux 和 macOS 的 compile-service MCP 已在原生 runner 上验证。运行时调试、编辑器附加
 以及已加载对象浏览仍是 Windows-only，不能因为 driver 已有 plain-TCP DAP 就提前标为跨平台。
 
-如果该版本同时发布 FluffOS runtime，则把它作为独立资产放在同一个 Release：
+`0.64.3` Release 同时提供三个开发 runtime 包，分别对应 Windows x64、Linux x64 和 macOS Intel：
 
 ```text
 lpc-support-runtime-win32-x64-<version>.zip
 lpc-support-runtime-linux-x64-<version>.tar.gz
-lpc-support-runtime-linux-arm64-<version>.tar.gz
 lpc-support-runtime-darwin-x64-<version>.tar.gz
-lpc-support-runtime-darwin-arm64-<version>.tar.gz
 ```
 
 runtime 包应同时包含匹配提交构建的 `driver`、`lpccp`、示例配置、README 和
@@ -57,7 +55,7 @@ SHA-256 文件。Windows 后续可以在同一版本增加用户目录安装程�
 隔离的目录，例如 `%LOCALAPPDATA%\\LPCFluffOS\\runtime\\<version>`。安装程序不应
 默认修改系统目录或全局 PATH，扩展通过项目配置引用实际路径。
 
-当前 CI 的正式交付保证是六个平台 VSIX。runtime 压缩包和 Windows 安装程序只有在同一
+当前 CI 的正式交付保证是六个平台 VSIX 和三个开发 runtime 包。Windows 安装程序只有在同一
 次原生构建产物已经生成并完成校验时才放入 Release，不能用 VSIX 内的 sidecar 代替 driver
 或 `lpccp`。
 
@@ -94,7 +92,7 @@ PR CI 用于验收改动，正式上传使用成功的 main CI 产物。
 ## 2. 下载六个平台包
 
 1. 打开仓库的 [Actions → CI](https://github.com/lude2001/lpc-support/actions/workflows/ci.yml)，进入上述成功的 main 运行记录。
-2. 在 **Artifacts** 中下载表格所列的六个 artifact，解压出 `.vsix` 文件。例如 `lpc-support-darwin-arm64-0.64.0.vsix` 是 Apple Silicon Mac 的包。
+2. 在 **Artifacts** 中下载表格所列的六个 artifact，解压出 `.vsix` 文件。例如 `lpc-support-darwin-arm64-0.64.3.vsix` 是 Apple Silicon Mac 的包。
 3. 核对六个文件的平台和版本，全部来自同一次 CI，存入该版本的发布目录。
 4. 在对应 main 提交上执行下列只读检查。传入只存这六个 VSIX 的目录。保留输出的包和 sidecar SHA-256、提交和运行链接。检查能验证文件内容，不能代替人工核对来源运行。
 

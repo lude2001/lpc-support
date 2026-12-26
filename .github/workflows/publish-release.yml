@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing version tag, for example v0.64.2
+        description: Existing version tag, for example v0.64.3
         required: true
         type: string
       ci-run-id:
@@ -124,11 +124,36 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.ci-run-id }}
 
+      - name: Download Windows x64 developer runtime
+        uses: actions/download-artifact@v8
+        with:
+          name: lpc-support-runtime-win32-x64
+          path: runtime-assets/win32-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.ci-run-id }}
+
+      - name: Download Linux x64 developer runtime
+        uses: actions/download-artifact@v8
+        with:
+          name: lpc-support-runtime-linux-x64
+          path: runtime-assets/linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.ci-run-id }}
+
+      - name: Download macOS Intel developer runtime
+        uses: actions/download-artifact@v8
+        with:
+          name: lpc-support-runtime-darwin-x64
+          path: runtime-assets/darwin-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.ci-run-id }}
+
       - name: Flatten and validate six VSIX assets
         shell: bash
         run: |
           set -euo pipefail
           find release-assets -mindepth 2 -maxdepth 2 -type f -name '*.vsix' -exec cp {} release-assets/ \;
+          find runtime-assets -mindepth 2 -maxdepth 2 -type f \( -name '*.zip' -o -name '*.tar.gz' -o -name '*.sha256' \) -exec cp {} release-assets/ \;
           VERSION="${RELEASE_TAG#v}"
           PACKAGE_VERSION="$(node -p "require('./package.json').version")"
           test "$PACKAGE_VERSION" = "$VERSION"
@@ -158,7 +183,17 @@ jobs:
           | macOS Intel | [darwin-x64](${ASSET_ROOT}/lpc-support-darwin-x64-${VERSION}.vsix) |
           | macOS Apple Silicon | [darwin-arm64](${ASSET_ROOT}/lpc-support-darwin-arm64-${VERSION}.vsix) |
 
-          Each VSIX includes the matching Rust sidecar. Runtime driver and lpccp assets are not included unless separately built and verified.
+          Each VSIX includes the matching Rust sidecar.
+
+          ### Developer runtime packages
+
+          | Platform | Download |
+          | --- | --- |
+          | Windows x64 | [runtime zip](${ASSET_ROOT}/lpc-support-runtime-win32-x64-${VERSION}.zip) |
+          | Linux x64 | [runtime tar.gz](${ASSET_ROOT}/lpc-support-runtime-linux-x64-${VERSION}.tar.gz) |
+          | macOS Intel | [runtime tar.gz](${ASSET_ROOT}/lpc-support-runtime-darwin-x64-${VERSION}.tar.gz) |
+
+          Each runtime package contains the maintained development driver, lpccp, a README and the MCP runtime guide. SHA-256 files are provided alongside each package.
 
           ### Platform notes
 
@@ -183,3 +218,7 @@ jobs:
             release-assets/lpc-support-linux-arm64-*.vsix
             release-assets/lpc-support-darwin-x64-*.vsix
             release-assets/lpc-support-darwin-arm64-*.vsix
+            release-assets/lpc-support-runtime-win32-x64-*.zip
+            release-assets/lpc-support-runtime-linux-x64-*.tar.gz
+            release-assets/lpc-support-runtime-darwin-x64-*.tar.gz
+            release-assets/lpc-support-runtime-*.sha256

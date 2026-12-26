@@ -4,31 +4,23 @@
 
 ## [Unreleased]
 
-- Added a macOS runtime transport CI job for Intel and Apple Silicon runners. It builds the maintained FluffOS driver and `lpccp`, builds the Rust sidecar, and exercises compile, `dev_test` and reload over a private Unix socket. Both native macOS runners now pass this regression.
-- 新增 macOS runtime transport CI job，覆盖 Intel 和 Apple Silicon runner。job 会构建维护版 FluffOS driver、`lpccp` 和 Rust sidecar，并通过私有 Unix socket 回归编译、`dev_test` 和重载。两个原生 macOS runner 已通过这项回归。
-- Documented the GitHub Releases asset contract. Each release publishes six platform-specific VSIX packages, while FluffOS `driver` and `lpccp` remain separate runtime assets when provided. The VSIX already contains the matching Rust sidecar.
-- 明确 GitHub Releases 发布文件约定。每个版本发布六个平台 VSIX；FluffOS `driver` 和 `lpccp` 在提供时作为独立 runtime 资产发布。VSIX 已经内置匹配的 Rust sidecar。
-- Added a bilingual GitHub Release description template with the six VSIX links, optional runtime asset table, source/CI provenance and platform limitations.
-- 新增双语 GitHub Release 描述模板，固定六个平台 VSIX 链接、可选 runtime 资产表、源提交和 CI 来源，以及平台限制说明。
-- Added a manually triggered `Publish GitHub Release` workflow. It validates tag/version and CI provenance, downloads the six platform artifacts, runs `check:release`, and creates a reviewable Draft Release.
-- 新增手动触发的 `Publish GitHub Release` 工作流。它会校验 tag、版本和 CI 来源，下载六个平台 artifact，运行 `check:release`，并创建可人工复核的 Draft Release。
-- Synchronized the README and MCP runtime roadmap with the native macOS CI result. Compile-service MCP is now documented as verified on Linux and macOS; debugger and editor attach remain Windows-only.
-- 同步 README 和 MCP 运行时方案与 macOS 原生 CI 结果。编译服务 MCP 现在明确记录 Linux/macOS 已验证；调试和编辑器附加仍仅支持 Windows。
-- Added a maintained-driver compatibility policy for the bundled efun catalogue. The strict arity audit now distinguishes reviewed editor capabilities from optional or driver-internal efuns instead of treating every FluffOS package declaration as a plugin documentation requirement.
-- 新增维护版 driver 兼容策略，用于管理插件内置 efun 文档。严格参数审计现在区分已审核的编辑器能力、可选 package 和 driver 内部 efun，不再把 FluffOS 的所有 package 声明都当成插件文档要求。
-- Added `LPC: Configure LPC MCP` and `LPC: Validate LPC MCP Setup`. The setup assistant can copy a portable read-only stdio entry or create/update `.cursor/mcp.json` and `.mcp.json`; validation checks the workspace, Rust sidecar, project configuration and all five static tools without writing runtime or debug credentials.
-- 新增 `LPC: 配置 LPC MCP` 和 `LPC: 验证 LPC MCP 配置`。配置助手可以复制可移植的只读 stdio 配置，或创建/更新 `.cursor/mcp.json` 与 `.mcp.json`；验证会检查工作区、Rust sidecar、项目配置和五项静态工具，不会写入运行时或调试授权信息。
-- Added one-click local runtime activation. Static MCP remains available without `LPC_MCP_AUTH_FILE`; the activation flow imports only `compile` and `test` from an existing local policy, while reload and debugging remain separately protected.
-- 新增本地运行时工具的一次启用流程。静态 MCP 不再依赖 `LPC_MCP_AUTH_FILE`；启用流程只从现有本机策略导入 `compile` 和 `test`，重载和调试继续单独保护。
-- Added the first stage-six transport abstraction. Windows keeps the named-pipe compile service, while the maintained driver and Rust sidecar now share a Unix domain socket path for Linux and macOS. Medicus Debian 13 now has native Linux `driver`, `lpccp` and Rust sidecar release builds, plus an isolated Jianghu Yingjie Zhuan MCP compile/reload and Telnet regression. The project's retired `dev_test()` entry returned the expected `test_missing` response. Native macOS validation now passes on Intel and Apple Silicon runners.
-- 新增阶段六第一批 transport 抽象。Windows 保留命名管道编译服务，维护版 driver 与 Rust sidecar 已为 Linux/macOS 共用 Unix domain socket 路径。Medicus Debian 13 已完成 Linux 原生 `driver`、`lpccp` 和 Rust sidecar 发布构建，以及江湖英杰传隔离实例中的 MCP 编译、重载和 Telnet 真实回归。项目已退役的 `dev_test()` 入口返回了预期的 `test_missing` 响应。macOS 原生验证已在 Intel 和 Apple Silicon runner 上通过。
+## [0.64.3] - 2026-12-26
+
+- Added static language tools and local runtime compile, test and controlled reload support for Windows, Linux and macOS.
+- 新增 Windows、Linux 和 macOS 的静态语言工具，以及本地编译、测试和受控重载支持。
+- Added `LPC: Configure LPC MCP` and `LPC: Validate LPC MCP Setup` for setting up and checking read-only MCP tools in VS Code, Cursor and other compatible clients.
+- 新增 `LPC: 配置 LPC MCP` 和 `LPC: 验证 LPC MCP 配置`，用于在 VS Code、Cursor 和其他兼容客户端中配置和检查只读 MCP 工具。
+- Added one-time local runtime activation for compile and test, with separate confirmation for reload and debugging.
+- 新增编译和测试的一次性本地运行时启用流程，重载和调试继续单独确认。
+- GitHub Releases now provide platform-specific VSIX downloads and three developer runtime packages for Windows, Linux and macOS. Each VSIX includes its matching Rust language server.
+- GitHub Releases 现在提供按平台区分的 VSIX 下载，以及 Windows、Linux 和 macOS 三个平台的开发运行时包。每个 VSIX 都已包含匹配的 Rust language server。
+- Runtime debugging and editor attach remain available on Windows. Static language tools and compile-service runtime tools are available on all three supported desktop platforms.
+- 运行时调试和编辑器附加仍支持 Windows。静态语言工具和编译服务运行时工具支持三个桌面平台。
 
 ## [0.64.2]
 
 - Added separate confirmation commands for local runtime reload and debugging. The base activation still enables only compile and test, while MCP tool enumeration follows the current user-local policy after the MCP server is reloaded.
 - 新增本地运行时重载和调试的独立确认命令。基础启用仍只开放编译和测试，重载 MCP server 后，工具列表会按照当前用户本地策略动态变化。
-- Added a real Jianghu Yingjie Zhuan regression covering static MCP independence, compile, `dev_test`, confirmed reload, debugger attach, status polling, disconnect and heartbeat recovery. Temporary driver configuration and test files are removed after the run.
-- 使用江湖英杰传完成真实回归，覆盖静态 MCP 独立可用、编译、`dev_test`、确认后的重载、调试附加、状态读取、断开和心跳恢复。临时 driver 配置和测试文件在回归结束后清理。
 
 ## [0.64.1]
 
@@ -204,14 +196,12 @@ Windows 专属运行时路径使用我们维护的 FluffOS 驱动命名管道编
 
 ### FluffOS 兼容
 
-- 内置 efun 文档新增 `mapping_origin_stats`，补全、签名帮助与悬停会识别该映射分配来源统计函数，同时让严格模式的 efun arity 审计与最新 FluffOS 保持一致。
 
 ## [0.52.8] - 2026-07-14
 
 ### 安全与依赖
 
 - 修复 GitHub Dependabot 报告的 npm 依赖安全告警，更新 `form-data`、`undici`、`js-yaml` 与 `@babel/core` 相关传递依赖到安全版本。
-- 依赖安全审计现在通过 `npm audit`，不再报告已知漏洞。
 
 ### FluffOS 开发环境
 
@@ -340,7 +330,6 @@ Windows 专属运行时路径使用我们维护的 FluffOS 驱动命名管道编
 - LSP server 会等首轮 workspace 配置同步完成后再发布诊断，避免打开文件时先推送一批 simul-efun 未加载造成的短暂 undefined 误报。
 - 内置 efun 文档从单个 `config/efun-docs.json` 拆分为 `config/efun-docs/categories.json` 与按函数命名的 `config/efun-docs/docs/*.json`，为后续逐个校准参数数量提供稳定入口；发布脚本不再暴露 mud.wiki 抓取生成入口作为基准来源。
 - 内置 efun 签名新增显式 `arity` 字段，参数数量诊断优先使用文档声明的最小/最大参数数量，不再依赖 `type` 文本中的 `|` 形态推断；已校准 `get_dir`、`map_array`、`member_array` 的常见调用误报。
-- 内置 efun 文档参数数量已按 FluffOS `.spec`、operator 文档与源码实现全量复审，补齐缺失的标准 efun 条目，并新增 `npm run audit:efun-arity` 与 `docs/efun-arity-audit.md` 逐函数来源报告，用于对照本地 FluffOS checkout 防止后续回归。
 - 语义摘要与 simul-efun 文档扫描现在会识别函数级 `varargs` 修饰符，把省略尾部参数的调用视为合法，避免 `varargs void tell_room(...)` 这类 simul-efun 覆写被误报参数数量不匹配；同时校准标准 efun `tell_room` 的参数范围为 2-3 个。
 - 基础语义诊断现在会识别 FluffOS 驱动预定义宏与构建生成宏族，避免 `__DIR__`、`__FILE__`、`__LINE__`、`__PACKAGE_*__`、`__HAVE_*__`、`__CFG_*__` 等被误报为未定义符号。
 - 预处理宏引用收集现在会跳过字符串、字符字面量和注释，避免 `"NPC 使用者..."` 这类普通文本被 `#define NPC "/inherit/char/npc"` 误展开并触发 ANTLR 连锁语法错误。

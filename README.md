@@ -109,8 +109,9 @@ For a pinned version, download the platform-specific VSIX from the repository's
 release asset name contains the target platform and architecture. The VSIX
 already includes the matching Rust sidecar, so a separate sidecar download is
 not required. Runtime `driver` and `lpccp` bundles are separate assets when a
-release publishes them. The CI release guarantee currently covers the six VSIX files;
-runtime bundles are attached only after their native builds and checksums are verified.
+release publishes them. The `0.64.3` release provides Windows x64, Linux x64 and macOS Intel
+developer runtime bundles alongside the six VSIX files. Each runtime bundle includes `driver`,
+`lpccp`, a README and a SHA-256 file.
 
 ## Quick Start
 
