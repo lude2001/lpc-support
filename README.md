@@ -173,20 +173,25 @@ FluffOS driver build lacks the underlying capability.
 | --- | --- | --- | --- | --- |
 | Language features and Rust LSP | Editor / LSP | Yes | Yes | Yes |
 | Read-only static MCP (5 tools) | `--mcp` stdio | Yes | Yes | Yes |
-| Compile, test and reload (3 tools) | MCP + local development driver | Yes | No | No |
+| Compile, test and reload (3 tools) | MCP + local development driver | Yes | Yes* | No |
 | Runtime debugging (13 tools) | MCP debug + DAP | Yes | No | No |
 | Editor attach and loaded-object browser | VS Code / Cursor DAP | Yes | No | No |
 
 The released Windows MCP runtime path uses the local development driver's named-pipe
 compile service, one-time local runtime activation and loopback identity checks. The stage-six
 transport also has Unix domain socket support for Linux and macOS in the maintained driver and
-sidecar. Linux native `driver` and `lpccp` builds, plus an isolated Jianghu Yingjie Zhuan
-compile, reload and Telnet regression, have been verified on the Medicus Debian 13 workstation.
-The Linux Rust sidecar release build and the macOS native validation remain pending, so the
-matrix stays conservative until the full extension path is validated.
+sidecar. Linux native `driver`, `lpccp` and Rust sidecar release builds, plus an isolated Jianghu Yingjie Zhuan
+MCP compile/reload and Telnet regression, have been verified on the Medicus Debian 13 workstation.
+The project's retired `dev_test()` entry reports `test_missing` as an expected response, so the
+matrix footnote distinguishes tool-path validation from a project test fixture. macOS native
+validation remains pending. The Linux runtime rows cover compile-service MCP transport only.
 The locally maintained FluffOS driver also has a native plain-TCP DAP implementation, while the
 extension's runtime and editor-debug release paths outside Windows remain pending validation.
 Existing editor compilation backends remain separate from the MCP runtime matrix.
+
+`*` Linux compile/reload and the `lpc_test` missing-entry response were validated through the
+Rust sidecar against the isolated driver. Runtime debugging and editor attach remain Windows-only
+in this release matrix.
 
 ## Project Configuration
 

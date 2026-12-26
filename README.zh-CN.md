@@ -177,16 +177,20 @@ Windows 可另行启用[开发服编译、测试和受控重载](docs/mcp-runtim
 | --- | --- | --- | --- | --- |
 | 语言能力与 Rust LSP | 编辑器 / LSP | 是 | 是 | 是 |
 | 只读静态 MCP（5 项工具） | `--mcp` stdio | 是 | 是 | 是 |
-| 编译、测试和重载（3 项工具） | MCP + 本机开发驱动 | 是 | 否 | 否 |
+| 编译、测试和重载（3 项工具） | MCP + 本机开发驱动 | 是 | 是* | 否 |
 | 运行时调试（13 项工具） | MCP 调试 + DAP | 是 | 否 | 否 |
 | 编辑器附加与已加载对象浏览 | VS Code / Cursor DAP | 是 | 否 | 否 |
 
 已发布的 Windows MCP 运行时路径依赖本机开发驱动的命名管道编译服务、本地运行时一次启用和回环身份校验。
 阶段六已经在维护版 driver 和 sidecar 中加入 Linux/macOS Unix domain socket transport。Linux 原生
-`driver`、`lpccp` 构建，以及江湖英杰传隔离实例中的编译、重载和 Telnet 真实回归，已经在 Medicus
-Debian 13 工作站完成。Linux Rust sidecar 发布构建和 macOS 原生验证仍待完成，因此完整扩展路径通过前，
-矩阵仍保持保守标记。我们维护的 FluffOS 驱动已经具备原生目标上的 plain-TCP DAP 实现，现有编辑器编译
-后端与 MCP 运行时矩阵相互独立。
+`driver`、`lpccp` 和 Rust sidecar 发布构建，以及江湖英杰传隔离实例中的 MCP 编译、重载和 Telnet 真实
+回归，已经在 Medicus Debian 13 工作站完成。项目原有 `dev_test()` 入口已经退役，因此 `lpc_test` 返回
+`test_missing` 是预期结果，矩阵脚注会区分工具链路验证和项目测试夹具。macOS 原生验证仍待完成。Linux
+运行时行只表示 compile-service MCP transport 已完成验证。我们维护的 FluffOS 驱动已经具备原生目标上的
+plain-TCP DAP 实现，现有编辑器编译后端与 MCP 运行时矩阵相互独立。
+
+`*` Linux 已通过 Rust sidecar 验证编译、重载，以及 `lpc_test` 缺少测试入口时的明确错误响应。运行时调试
+和编辑器附加在本版矩阵中仍仅标记 Windows。
 
 ## 项目配置
 

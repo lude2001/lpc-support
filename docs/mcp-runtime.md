@@ -2,16 +2,18 @@
 
 These tools require a trusted local FluffOS build with the maintained compile service.
 Windows uses a named pipe. Linux and macOS use a per-user Unix domain socket in the local
-runtime directory. Linux native driver/lpccp and Jianghu real-project validation are complete on
-the Medicus Debian 13 workstation. The Linux Rust sidecar release build and macOS native
-validation remain pending before the full release matrix is expanded.
+runtime directory. Linux native driver/lpccp, the Rust sidecar release build and Jianghu
+real-project MCP validation are complete on the Medicus Debian 13 workstation. The project's
+retired `dev_test()` entry returns the expected `test_missing` response. macOS native validation
+remains pending before the full release matrix is expanded.
 Use an isolated disposable instance. Even compilation can initialize objects and execute LPC.
 A reload may destruct the previous object and lose state. Never grant production access.
 The five [static tools](mcp-definition.md) work independently with no runtime configuration.
 
 适用于带维护版 compile service 的本机 FluffOS 开发版。Windows 使用命名管道，Linux 和 macOS
-使用本机用户运行时目录中的 Unix domain socket。Medicus Debian 13 已完成 Linux 原生 driver/lpccp
-和江湖英杰传真实项目回归，Linux Rust sidecar 发布构建与 macOS 原生验证仍待完成后才能扩展完整发布矩阵。
+使用本机用户运行时目录中的 Unix domain socket。Medicus Debian 13 已完成 Linux 原生 driver/lpccp、Rust
+sidecar 发布构建和江湖英杰传真实项目 MCP 回归。项目已退役的 `dev_test()` 入口返回预期的 `test_missing`
+响应。macOS 原生验证仍待完成后才能扩展完整发布矩阵。
 请使用可信、可销毁的隔离实例。
 即使仅编译，首次加载也可能触发初始化。重载可能销毁旧对象及其状态。不要授权生产服。
 编辑器原有本地及 HTTP 编译配置保持独立，项目内的 `lpc-support.json` 不授予任何运行时权限。

@@ -1,6 +1,9 @@
 use super::Launch;
 use std::{
-    fs, os::unix::fs::MetadataExt, os::unix::net::UnixStream, path::PathBuf, time::Duration,
+    fs,
+    os::unix::fs::{FileTypeExt, MetadataExt},
+    os::unix::net::UnixStream,
+    path::PathBuf,
 };
 
 fn endpoint(id: &str) -> PathBuf {
@@ -56,8 +59,7 @@ pub(super) fn check(grant: &Launch) -> Result<(), &'static str> {
     if !metadata.file_type().is_socket() || metadata.uid() != unsafe { libc::geteuid() } {
         return Err("instance_mismatch");
     }
-    UnixStream::connect_timeout(&path, Duration::from_secs(1))
-        .map_err(|_| "service_unavailable")?;
+    UnixStream::connect(&path).map_err(|_| "service_unavailable")?;
     Ok(())
 }
 
