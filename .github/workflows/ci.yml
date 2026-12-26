@@ -217,11 +217,17 @@ jobs:
 
       - name: Configure Homebrew native dependencies
         run: |
-          if ! brew list --formula jemalloc >/dev/null 2>&1; then brew install jemalloc; fi
+          if ! brew list --formula jemalloc >/dev/null 2>&1; then HOMEBREW_NO_AUTO_UPDATE=1 brew install jemalloc; fi
           ICU_PREFIX="$(brew --prefix icu4c)"
           JEMALLOC_PREFIX="$(brew --prefix jemalloc)"
+          ICU_UC_LIBRARY="$(printf '%s\n' "$ICU_PREFIX"/lib/libicuuc*.dylib | head -n 1)"
+          ICU_DT_LIBRARY="$(printf '%s\n' "$ICU_PREFIX"/lib/libicudata*.dylib | head -n 1)"
+          test -f "$ICU_UC_LIBRARY"
+          test -f "$ICU_DT_LIBRARY"
           echo "ICU_ROOT=$ICU_PREFIX" >> "$GITHUB_ENV"
           echo "JEMALLOC_ROOT=$JEMALLOC_PREFIX" >> "$GITHUB_ENV"
+          echo "ICU_UC_LIBRARY=$ICU_UC_LIBRARY" >> "$GITHUB_ENV"
+          echo "ICU_DT_LIBRARY=$ICU_DT_LIBRARY" >> "$GITHUB_ENV"
           echo "PKG_CONFIG_PATH=$ICU_PREFIX/lib/pkgconfig:$JEMALLOC_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
 
       - name: Configure maintained FluffOS
@@ -231,8 +237,8 @@ jobs:
           -DENABLE_LUDE_COMPILE_SERVICE=ON -DPACKAGE_DB=OFF
           -DICU_ROOT="$ICU_ROOT"
           -DICU_INCLUDE_DIR="$ICU_ROOT/include"
-          -DICU_UC_LIBRARY="$ICU_ROOT/lib/libicuuc.dylib"
-          -DICU_DT_LIBRARY="$ICU_ROOT/lib/libicudata.dylib"
+          -DICU_UC_LIBRARY="$ICU_UC_LIBRARY"
+          -DICU_DT_LIBRARY="$ICU_DT_LIBRARY"
           -DJEMALLOC_INCLUDE_DIR="$JEMALLOC_ROOT/include"
           -DJEMALLOC_LIBRARY="$JEMALLOC_ROOT/lib/libjemalloc.a"
 
