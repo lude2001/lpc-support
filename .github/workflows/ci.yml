@@ -218,10 +218,21 @@ jobs:
       - name: Configure Homebrew native dependencies
         run: |
           if ! brew list --formula jemalloc >/dev/null 2>&1; then HOMEBREW_NO_AUTO_UPDATE=1 brew install jemalloc; fi
-          ICU_PREFIX="$(brew --prefix icu4c)"
+          ICU_FORMULA="$(brew list --formula | grep '^icu4c' | head -n 1 || true)"
+          ICU_PREFIX=""
+          if [[ -n "$ICU_FORMULA" ]]; then ICU_PREFIX="$(brew --prefix "$ICU_FORMULA")"; fi
+          if [[ -z "$ICU_PREFIX" ]]; then ICU_PREFIX="$(brew --prefix icu4c 2>/dev/null || true)"; fi
           JEMALLOC_PREFIX="$(brew --prefix jemalloc)"
           ICU_UC_LIBRARY="$(printf '%s\n' "$ICU_PREFIX"/lib/libicuuc*.dylib | head -n 1)"
           ICU_DT_LIBRARY="$(printf '%s\n' "$ICU_PREFIX"/lib/libicudata*.dylib | head -n 1)"
+          if [[ ! -f "$ICU_UC_LIBRARY" || ! -f "$ICU_DT_LIBRARY" ]]; then
+            ICU_UC_LIBRARY="$(find /usr/local/opt /opt/homebrew/opt /usr/local/lib /opt/homebrew/lib -name 'libicuuc*.dylib' -print -quit 2>/dev/null || true)"
+            if [[ -n "$ICU_UC_LIBRARY" ]]; then
+              ICU_LIB_DIR="$(dirname "$ICU_UC_LIBRARY")"
+              ICU_PREFIX="$(dirname "$ICU_LIB_DIR")"
+              ICU_DT_LIBRARY="$(printf '%s\n' "$ICU_LIB_DIR"/libicudata*.dylib | head -n 1)"
+            fi
+          fi
           test -f "$ICU_UC_LIBRARY"
           test -f "$ICU_DT_LIBRARY"
           echo "ICU_ROOT=$ICU_PREFIX" >> "$GITHUB_ENV"

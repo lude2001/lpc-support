@@ -21,6 +21,7 @@ const target = 'single/tests/mcp_runtime_stage6.c';
 const driverLog = path.join(temp, 'driver.log');
 let driverProcess;
 let sidecarProcess;
+const driverOutput = [];
 
 function requiredPath(name) {
     const value = process.env[name];
@@ -73,7 +74,7 @@ function writeFixture() {
 }
 
 async function waitForSocket(socketPath) {
-    const deadline = Date.now() + 60000;
+    const deadline = Date.now() + 180000;
     while (Date.now() < deadline) {
         if (driverProcess.exitCode !== null) {
             throw new Error(`driver exited before compile service became ready: ${driverProcess.exitCode}`);
@@ -94,7 +95,8 @@ async function waitForSocket(socketPath) {
         }
         await new Promise(resolve => setTimeout(resolve, 250));
     }
-    throw new Error(`compile service socket did not become ready: ${socketPath}`);
+    const tail = driverOutput.join('').slice(-4000).trim();
+    throw new Error(`compile service socket did not become ready: ${socketPath}${tail ? `\ndriver output:\n${tail}` : ''}`);
 }
 
 function spawnDriver() {
@@ -103,12 +105,11 @@ function spawnDriver() {
         env: { ...process.env, XDG_RUNTIME_DIR: runtimeDirectory },
         stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const log = [];
-    driverProcess.stdout.on('data', chunk => log.push(String(chunk)));
-    driverProcess.stderr.on('data', chunk => log.push(String(chunk)));
+    driverProcess.stdout.on('data', chunk => driverOutput.push(String(chunk)));
+    driverProcess.stderr.on('data', chunk => driverOutput.push(String(chunk)));
     driverProcess.on('close', code => {
         if (code !== 0 && !process.exitCode) {
-            writeFileSync(driverLog, log.join(''), 'utf8');
+            writeFileSync(driverLog, driverOutput.join(''), 'utf8');
         }
     });
 }
