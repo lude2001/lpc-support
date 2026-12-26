@@ -137,6 +137,24 @@ fn denies_missing_or_project_owned_grants_and_injected_paths() {
     assert!(Call::parse(&json!({"name":"lpc_test","arguments":{"instance":"dev","file":"checks/a.c","mode":"reload-loaded"}})).is_none());
 }
 
+#[cfg(not(windows))]
+#[test]
+fn preserves_case_when_deriving_unix_service_ids() {
+    let upper = normalized_service_path("/Users/runner/config.ws").unwrap();
+    let lower = normalized_service_path("/users/runner/config.ws").unwrap();
+    assert_ne!(upper, lower);
+    assert_ne!(service_id(&upper), service_id(&lower));
+}
+
+#[cfg(windows)]
+#[test]
+fn folds_case_when_deriving_windows_service_ids() {
+    let upper = normalized_service_path(r"C:\Users\runner\config.ws").unwrap();
+    let lower = normalized_service_path(r"c:\users\runner\config.ws").unwrap();
+    assert_eq!(upper, lower);
+    assert_eq!(service_id(&upper), service_id(&lower));
+}
+
 #[test]
 fn bounded_client_fixture() {
     match std::env::var("LPC_TEST_CLIENT_CASE").as_deref() {

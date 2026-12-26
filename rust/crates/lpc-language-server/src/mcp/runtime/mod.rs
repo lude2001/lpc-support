@@ -169,14 +169,7 @@ impl Grant {
             return Err("invalid_timeout");
         }
         let config = config.to_str().ok_or("invalid_config")?;
-        let normalized = config
-            .strip_prefix(r"\\?\")
-            .unwrap_or(config)
-            .replace('\\', "/")
-            .to_ascii_lowercase();
-        if !normalized.is_ascii() || normalized.starts_with("//") {
-            return Err("invalid_config");
-        }
+        let normalized = normalized_service_path(config)?;
         Ok(Launch {
             executable,
             driver,
@@ -231,6 +224,24 @@ impl Grant {
         }
         Ok((driver, started, config))
     }
+}
+
+fn normalized_service_path(config: &str) -> Result<String, &'static str> {
+    let normalized = config
+        .strip_prefix(r"\\?\")
+        .unwrap_or(config)
+        .replace('\\', "/");
+    // Keep this aligned with FluffOS normalize_compile_service_path. Windows
+    // paths are case-insensitive there. Unix paths retain their original case.
+    let normalized = if cfg!(windows) {
+        normalized.to_ascii_lowercase()
+    } else {
+        normalized
+    };
+    if !normalized.is_ascii() || normalized.starts_with("//") {
+        return Err("invalid_config");
+    }
+    Ok(normalized)
 }
 
 // Same config-path identifier as FluffOS compile_service_protocol.h.

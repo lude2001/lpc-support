@@ -173,3 +173,64 @@ jobs:
           path: lpc-support-*.vsix
           if-no-files-found: error
           retention-days: 14
+
+  macos-runtime:
+    name: macOS runtime transport (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15-intel
+            target: darwin-x64
+          - os: macos-15
+            target: darwin-arm64
+    runs-on: ${{ matrix.os }}
+    env:
+      CI: true
+      LPC_FLUFFOS_ROOT: ${{ github.workspace }}/fluffos
+      LPC_DRIVER_PATH: ${{ github.workspace }}/fluffos/build-ci/src/driver
+      LPC_LPCCP_PATH: ${{ github.workspace }}/fluffos/build-ci/src/lpccp
+      LPC_SIDECAR_PATH: ${{ github.workspace }}/dist/bin/lpc-language-server
+    steps:
+      - name: Checkout LPC support
+        uses: actions/checkout@v6
+
+      - name: Checkout maintained FluffOS
+        uses: actions/checkout@v6
+        with:
+          repository: lude2001/fluffos
+          path: fluffos
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.1
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Configure maintained FluffOS
+        run: >-
+          cmake -S "$LPC_FLUFFOS_ROOT" -B "$LPC_FLUFFOS_ROOT/build-ci"
+          -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DENABLE_LUDE_COMPILE_SERVICE=ON -DPACKAGE_DB=OFF
+
+      - name: Build native driver and lpccp
+        run: cmake --build "$LPC_FLUFFOS_ROOT/build-ci" --target driver lpccp --parallel 2
+
+      - name: Build native Rust sidecar
+        run: npm run build:rust
+
+      - name: Run static sidecar smoke tests
+        run: |
+          npm run test:rust-smoke
+          npm run test:mcp-smoke
+
+      - name: Run Unix socket runtime MCP regression
+        run: node scripts/mcp-runtime-native-smoke.mjs

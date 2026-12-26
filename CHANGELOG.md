@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Added a macOS runtime transport CI job for Intel and Apple Silicon runners. It builds the maintained FluffOS driver and `lpccp`, builds the Rust sidecar, and exercises compile, `dev_test` and reload over a private Unix socket. The native macOS result remains pending until the workflow runs.
+- 新增 macOS runtime transport CI job，覆盖 Intel 和 Apple Silicon runner。job 会构建维护版 FluffOS driver、`lpccp` 和 Rust sidecar，并通过私有 Unix socket 回归编译、`dev_test` 和重载。原生 macOS 结果仍待工作流实际运行后确认。
 - Added `LPC: Configure LPC MCP` and `LPC: Validate LPC MCP Setup`. The setup assistant can copy a portable read-only stdio entry or create/update `.cursor/mcp.json` and `.mcp.json`; validation checks the workspace, Rust sidecar, project configuration and all five static tools without writing runtime or debug credentials.
 - 新增 `LPC: 配置 LPC MCP` 和 `LPC: 验证 LPC MCP 配置`。配置助手可以复制可移植的只读 stdio 配置，或创建/更新 `.cursor/mcp.json` 与 `.mcp.json`；验证会检查工作区、Rust sidecar、项目配置和五项静态工具，不会写入运行时或调试授权信息。
 - Added one-click local runtime activation. Static MCP remains available without `LPC_MCP_AUTH_FILE`; the activation flow imports only `compile` and `test` from an existing local policy, while reload and debugging remain separately protected.
