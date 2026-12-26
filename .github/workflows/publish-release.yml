@@ -11,6 +11,10 @@ on:
         description: Successful CI run ID that produced all six platform artifacts
         required: true
         type: string
+      driver-release-url:
+        description: Maintained FluffOS release URL containing the three developer runtime packages
+        required: true
+        type: string
 
 permissions:
   actions: read
@@ -23,6 +27,7 @@ jobs:
     env:
       RELEASE_TAG: ${{ inputs.tag }}
       CI_RUN_ID: ${{ inputs.ci-run-id }}
+      DRIVER_RELEASE_URL: ${{ inputs.driver-release-url }}
     steps:
       - name: Validate release tag
         shell: bash
@@ -34,6 +39,10 @@ jobs:
           fi
           if [[ ! "$CI_RUN_ID" =~ ^[0-9]+$ ]]; then
             echo "CI run ID must be numeric, received: $CI_RUN_ID" >&2
+            exit 1
+          fi
+          if [[ ! "$DRIVER_RELEASE_URL" =~ ^https://github\.com/lude2001/fluffos/releases/ ]]; then
+            echo "driver-release-url must point to the maintained FluffOS Releases page" >&2
             exit 1
           fi
 
@@ -124,36 +133,11 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.ci-run-id }}
 
-      - name: Download Windows x64 developer runtime
-        uses: actions/download-artifact@v8
-        with:
-          name: lpc-support-runtime-win32-x64
-          path: runtime-assets/win32-x64
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.ci-run-id }}
-
-      - name: Download Linux x64 developer runtime
-        uses: actions/download-artifact@v8
-        with:
-          name: lpc-support-runtime-linux-x64
-          path: runtime-assets/linux-x64
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.ci-run-id }}
-
-      - name: Download macOS Intel developer runtime
-        uses: actions/download-artifact@v8
-        with:
-          name: lpc-support-runtime-darwin-x64
-          path: runtime-assets/darwin-x64
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.ci-run-id }}
-
       - name: Flatten and validate six VSIX assets
         shell: bash
         run: |
           set -euo pipefail
           find release-assets -mindepth 2 -maxdepth 2 -type f -name '*.vsix' -exec cp {} release-assets/ \;
-          find runtime-assets -mindepth 2 -maxdepth 2 -type f \( -name '*.zip' -o -name '*.tar.gz' -o -name '*.sha256' \) -exec cp {} release-assets/ \;
           VERSION="${RELEASE_TAG#v}"
           PACKAGE_VERSION="$(node -p "require('./package.json').version")"
           test "$PACKAGE_VERSION" = "$VERSION"
@@ -187,13 +171,8 @@ jobs:
 
           ### Developer runtime packages
 
-          | Platform | Download |
-          | --- | --- |
-          | Windows x64 | [runtime zip](${ASSET_ROOT}/lpc-support-runtime-win32-x64-${VERSION}.zip) |
-          | Linux x64 | [runtime tar.gz](${ASSET_ROOT}/lpc-support-runtime-linux-x64-${VERSION}.tar.gz) |
-          | macOS Intel | [runtime tar.gz](${ASSET_ROOT}/lpc-support-runtime-darwin-x64-${VERSION}.tar.gz) |
-
-          Each runtime package contains the maintained development driver, lpccp, a README and the MCP runtime guide. SHA-256 files are provided alongside each package.
+          The three developer runtime packages for Windows, Linux and macOS are published by the maintained FluffOS repository:
+          [download the driver packages](${DRIVER_RELEASE_URL}).
 
           ### Platform notes
 
@@ -218,7 +197,3 @@ jobs:
             release-assets/lpc-support-linux-arm64-*.vsix
             release-assets/lpc-support-darwin-x64-*.vsix
             release-assets/lpc-support-darwin-arm64-*.vsix
-            release-assets/lpc-support-runtime-win32-x64-*.zip
-            release-assets/lpc-support-runtime-linux-x64-*.tar.gz
-            release-assets/lpc-support-runtime-darwin-x64-*.tar.gz
-            release-assets/lpc-support-runtime-*.sha256

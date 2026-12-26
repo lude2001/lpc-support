@@ -24,13 +24,13 @@ CI run: <ci-run-url>
 
 ### Runtime assets
 
-本版本发布三个开发 runtime 包时，列出与 driver、`lpccp` 同一次构建生成的资产：
+维护版 FluffOS Release 提供三个开发 runtime 包时，在这里链接 driver 仓库的发布页：
 
 | Platform | Download | SHA-256 |
 | --- | --- | --- |
-| Windows x64 | `lpc-support-runtime-win32-x64-<version>.zip` | `<sha256>` |
-| Linux x64 | `lpc-support-runtime-linux-x64-<version>.tar.gz` | `<sha256>` |
-| macOS Intel | `lpc-support-runtime-darwin-x64-<version>.tar.gz` | `<sha256>` |
+| Windows x64 | [driver Release](<driver-release-url>) | `<sha256>` |
+| Linux x64 | [driver Release](<driver-release-url>) | `<sha256>` |
+| macOS Intel | [driver Release](<driver-release-url>) | `<sha256>` |
 
 runtime 资产包含维护版 FluffOS `driver`、`lpccp`、示例配置、说明文件和校验和。
 VSIX 与 runtime 是两个独立交付物。没有 runtime 资产时，明确写出“本版本未发布 runtime”。

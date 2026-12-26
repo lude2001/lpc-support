@@ -55,9 +55,9 @@ SHA-256 文件。Windows 后续可以在同一版本增加用户目录安装程�
 隔离的目录，例如 `%LOCALAPPDATA%\\LPCFluffOS\\runtime\\<version>`。安装程序不应
 默认修改系统目录或全局 PATH，扩展通过项目配置引用实际路径。
 
-当前 CI 的正式交付保证是六个平台 VSIX 和三个开发 runtime 包。Windows 安装程序只有在同一
-次原生构建产物已经生成并完成校验时才放入 Release，不能用 VSIX 内的 sidecar 代替 driver
-或 `lpccp`。
+当前插件仓库 CI 的正式交付保证是六个平台 VSIX。三个开发 runtime 包由维护版 FluffOS
+仓库自己的原生 Release CI 生成，插件 Release 页面只提供统一下载入口。不能用 VSIX 内的
+sidecar 代替 driver 或 `lpccp`。
 
 Release 描述正文应固定包含版本号、源提交、六个 VSIX 下载链接、平台矩阵、sidecar
 已内置的说明、runtime 包是否提供，以及已知限制。可直接套用
@@ -83,11 +83,12 @@ PR CI 用于验收改动，正式上传使用成功的 main CI 产物。
 1. tag 必须符合 `v<major>.<minor>.<patch>`，并且 tag 版本要和 `package.json` 一致。
 2. CI run 必须属于 `CI` 工作流，结论为成功，并且 `head_sha` 必须和 tag 指向的提交一致。
 3. 从这个 run 下载六个命名 artifact，扁平化后执行 `npm run check:release`。
-4. 检查通过后创建 Draft Release，自动写入版本、提交、CI 链接、六个平台下载链接和平台限制。
+4. 检查通过后创建 Draft Release，自动写入版本、提交、CI 链接、六个平台下载链接、driver
+   Release 下载入口和平台限制。
 
 使用 GitHub 的 **Actions → Publish GitHub Release → Run workflow**，填入 tag 和 CI run ID。
-创建 Draft 后先人工检查六个 VSIX 和说明，再在 Release 页面点击 Publish。runtime 压缩包
-在拥有对应原生构建产物时手动附加，不能把未验证的文件混入自动发布流程。
+创建 Draft 后先人工检查六个 VSIX、driver Release 链接和说明，再在 Release 页面点击 Publish。
+driver runtime 包不在插件仓库重复构建或上传。
 
 ## 2. 下载六个平台包
 
