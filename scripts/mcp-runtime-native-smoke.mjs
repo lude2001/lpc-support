@@ -16,7 +16,6 @@ const project = path.join(temp, 'project');
 const runtimeRoot = process.platform === 'win32' ? tmpdir() : '/tmp';
 const runtimeDirectory = mkdtempSync(path.join(runtimeRoot, 'lpc6-'));
 const config = path.join(project, 'etc', 'config.test');
-const policy = path.join(temp, 'runtime-policy.json');
 const target = 'single/tests/mcp_runtime_stage6.c';
 const driverLog = path.join(temp, 'driver.log');
 let driverProcess;
@@ -56,21 +55,19 @@ function writeFixture() {
     // FluffOS canonicalizes the config path before hashing it. This matters on
     // macOS where /var is commonly a symlink to /private/var.
     const id = serviceId(realpathSync.native(config));
-    writeFileSync(policy, JSON.stringify({
-        instances: {
-            macos: {
-                project,
-                lpccp,
-                config,
-                driver,
-                pid: 0,
-                started: '0',
-                directories: ['single'],
-                allow: ['compile', 'test', 'reload'],
-                timeoutMs: 30000,
-            },
+    writeFileSync(path.join(project, 'lpc-support.json'), JSON.stringify({
+        version: 1,
+        configHellPath: path.relative(project, config).replaceAll(path.sep, '/'),
+        compile: {
+            mode: 'local',
+            local: { useSystemCommand: false, lpccpPath: lpccp },
         },
-    }), 'utf8');
+        mcp: {
+            server: 'lpc',
+            transport: 'stdio',
+            runtime: { compile: 'opt-in', test: 'opt-in', reload: 'explicit' },
+        },
+    }, null, 2), 'utf8');
     assert.ok(endpoint(id).length < 104, `compile service socket path is too long: ${endpoint(id)}`);
     return { socket: endpoint(id) };
 }
@@ -124,7 +121,7 @@ async function runMcp(socketPath) {
     const environment = {
         ...process.env,
         XDG_RUNTIME_DIR: runtimeDirectory,
-        LPC_MCP_AUTH_FILE: policy,
+        LPC_MCP_AUTH_FILE: '',
         LPC_MCP_CACHE_ROOT: path.join(temp, 'mcp-cache'),
         LPC_INDEX_CACHE_ROOT: path.join(temp, 'index-cache'),
     };
@@ -188,7 +185,7 @@ async function runMcp(socketPath) {
     const call = async name => {
         const response = await request('tools/call', {
             name,
-            arguments: { instance: 'macos', file: target },
+            arguments: { instance: 'project', file: target },
         });
         const result = response.result?.structuredContent;
         assert.ok(result, `${name} did not return structured content`);
@@ -221,10 +218,6 @@ try {
     const { socket } = writeFixture();
     spawnDriver();
     await waitForSocket(socket);
-    const policyDocument = JSON.parse(readFileSync(policy, 'utf8'));
-    policyDocument.instances.macos.pid = driverProcess.pid;
-    policyDocument.instances.macos.started = String(Math.floor(Date.now() / 1000));
-    writeFileSync(policy, JSON.stringify(policyDocument), 'utf8');
     await runMcp(socket);
 } finally {
     await stop(sidecarProcess);

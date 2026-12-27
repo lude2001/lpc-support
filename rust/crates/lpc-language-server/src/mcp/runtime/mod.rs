@@ -139,16 +139,15 @@ impl Grant {
             return Err("invalid_target");
         }
         let path = relative_path(root, file)?;
-        if !self.direct {
-            if path != root.join(file)
+        if !self.direct
+            && (path != root.join(file)
                 || !self.directories.iter().any(|d| {
                     safe_name(d)
                         && Path::new(file).starts_with(d)
                         && Path::new(file) != Path::new(d)
-                })
-            {
-                return Err("outside_allowed_directory");
-            }
+                }))
+        {
+            return Err("outside_allowed_directory");
         }
         // FluffOS may select the other suffix during object lookup.
         if path
