@@ -132,6 +132,17 @@ Rust sidecar，通常不需要单独下载 sidecar。发布页面中的 runtime 
     "this_player": ["/clone/user/user"],
     "environment": ["/inherit/room/room"]
   },
+  "mcp": {
+    "server": "lpc",
+    "transport": "stdio",
+    "static": true,
+    "runtime": {
+      "compile": "opt-in",
+      "test": "opt-in",
+      "reload": "explicit",
+      "debug": "explicit"
+    }
+  },
   "compile": {
     "mode": "local",
     "local": {
@@ -157,24 +168,27 @@ Rust sidecar，通常不需要单独下载 sidecar。发布页面中的 runtime 
 
 运行 **LPC: 配置 LPC MCP** 可以复制或写入只读 stdio 配置。
 运行 **LPC: 验证 LPC MCP 配置** 可以检查 sidecar、项目配置和五项静态工具。
-静态 MCP 不读取 `LPC_MCP_AUTH_FILE`，也不需要运行时驱动授权。
+静态 MCP 和运行时 MCP 都直接读取项目配置，不需要 `LPC_MCP_AUTH_FILE`。
+
+项目可以在 `lpc-support.json` 中声明 MCP 契约。这个声明告诉 AI 客户端项目提供 LPC
+stdio server，以及预期有哪些能力。它不保存客户端专用配置路径、密钥或外部授权文件。
+每个 AI 客户端仍然管理自己的 MCP 注册信息。没有该声明的旧项目仍然兼容，验证命令会将其报告为警告。
 
 编辑器支持断点、监视、异常中断和运行中对象浏览，详见[本机附加调试](docs/editor-debug.md)。
-仅限 Windows 隔离开发服，默认关闭。
+调试能力取决于当前 driver 的回环 DAP 配置。
 
 使用扩展中的 `dist/bin/lpc-language-server`（Windows 加 `.exe`），传入
 `--mcp --project <项目根目录>`，无需编辑器或驱动即可查询定义、引用、悬停信息、符号和诊断。
 首次调用建立索引，后续查询会处理已收到的文件变更通知。可选用项目外的私有缓存加快重启。
 详见[接入说明和工具契约](docs/mcp-definition.md)。
 
-Windows 可另行启用[开发服编译、测试和受控重载](docs/mcp-runtime.md)。运行
-**LPC: 启用 LPC 本地运行时工具** 一次后，可以使用本机开发策略中的编译和测试能力。
-需要重载或调试时，分别运行 **LPC: 确认 LPC 本地运行时重载** 和 **LPC: 确认 LPC 本地运行时调试**。
-运行 **LPC: 停用 LPC 本地运行时工具** 可以撤销本地启用状态。重载可能销毁对象状态，调试会暂停
-整个驱动，仅限隔离开发服。
+MCP 运行时工具会直接复用项目现有本地编译配置中的 driver 和 `lpccp`。
+`lpc-support.json` 中的运行时能力声明决定显示编译、测试和重载工具。
+不需要单独的授权文件、第二个 driver 或特殊启动参数。driver 可以由 VS Code 面板启动，
+也可以由 AI 使用同一套项目配置启动。
 
-[运行时调试](docs/mcp-debug.md)另需本机 Windows 回环 DAP 授权和游戏循环心跳。
-断点会暂停整个驱动，默认暂停上限为 30 秒。支持异步测试、读取现场、单步和恢复验证。
+[运行时调试](docs/mcp-debug.md)会复用当前 driver 暴露的回环 DAP 配置。
+断点会暂停整个驱动，MCP 客户端需要连接到目标项目后才能使用这些工具。
 
 ## 平台支持
 
@@ -189,9 +203,9 @@ Windows 可另行启用[开发服编译、测试和受控重载](docs/mcp-runtim
 | 运行时调试（13 项工具） | MCP 调试 + DAP | 是 | 否 | 否 |
 | 编辑器附加与已加载对象浏览 | VS Code / Cursor DAP | 是 | 否 | 否 |
 
-已发布的 Windows MCP 运行时路径依赖本机开发驱动的命名管道编译服务、本地运行时一次启用和回环身份校验。
+MCP 运行时路径复用本机开发驱动的命名管道或 Unix domain socket 编译服务，以及项目已有的 `lpccp` 配置。
 阶段六已经在维护版 driver 和 sidecar 中加入 Linux/macOS Unix domain socket transport。Linux 原生
-`driver`、`lpccp` 和 Rust sidecar 发布构建，以及江湖英杰传隔离实例中的 MCP 编译、重载和 Telnet 真实
+`driver`、`lpccp` 和 Rust sidecar 发布构建，以及江湖英杰传项目中的 MCP 编译、重载和 Telnet 真实
 回归，已经在 Medicus Debian 13 工作站完成。项目原有 `dev_test()` 入口已经退役，因此 `lpc_test` 返回
 `test_missing` 是预期结果，矩阵脚注会区分工具链路验证和项目测试夹具。macOS 原生验证已经在 Intel 和
 Apple Silicon GitHub runner 上通过。Linux 和 macOS 运行时行只表示 compile-service MCP transport 已完成验证。
@@ -213,6 +227,13 @@ plain-TCP DAP 实现，现有编辑器编译后端与 MCP 运行时矩阵相互�
 - `configHellPath`
 - `preprocessorDefines`
 - `instanceResolutionFunctions`
+- `mcp.server`
+- `mcp.transport`
+- `mcp.static`
+- `mcp.runtime.compile`
+- `mcp.runtime.test`
+- `mcp.runtime.reload`
+- `mcp.runtime.debug`
 - `compile.mode`
 - `compile.local.useSystemCommand`
 - `compile.local.lpccpPath`

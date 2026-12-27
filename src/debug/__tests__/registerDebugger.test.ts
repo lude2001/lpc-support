@@ -11,10 +11,10 @@ jest.mock('vscode', () => ({
 }));
 
 const folder = { uri: { scheme: 'file', fsPath: 'D:\\测试 project' } } as vscode.WorkspaceFolder;
-const attach = { type: 'lpc', name: 'fixture', request: 'attach', instance: 'dev' };
+const attach = { type: 'lpc', name: 'fixture', request: 'attach', instance: 'project' };
 
 test('binds to the chosen workspace without forwarding launch credentials', () => {
-    expect(launchArguments(folder, attach)).toEqual(['--dap',folder.uri.fsPath,'dev','zh-cn']);
+    expect(launchArguments(folder, attach)).toEqual(['--dap',folder.uri.fsPath,'project','zh-cn']);
     expect(() => launchArguments(undefined, attach)).toThrow();
     for (const change of [{request:'launch'},{instance:'../dev'},{port:123},{debugServer:123},{token:'secret'}]) {
         expect(() => launchArguments(folder, {...attach,...change})).toThrow();

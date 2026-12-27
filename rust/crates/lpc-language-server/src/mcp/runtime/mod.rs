@@ -81,6 +81,8 @@ fn alias(value: &str) -> bool {
 #[derive(Deserialize, PartialEq, Clone)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Grant {
+    #[serde(default)]
+    direct: bool,
     project: PathBuf,
     lpccp: Option<PathBuf>,
     debug: Option<debug::Config>,
@@ -102,7 +104,6 @@ struct Policy {
 #[derive(Clone)]
 pub(super) struct Runtime {
     root: PathBuf,
-    policy: Option<PathBuf>,
 }
 
 fn outside(root: &Path, path: &Path) -> Option<PathBuf> {
@@ -138,12 +139,14 @@ impl Grant {
             return Err("invalid_target");
         }
         let path = relative_path(root, file)?;
-        if path != root.join(file)
-            || !self.directories.iter().any(|d| {
-                safe_name(d) && Path::new(file).starts_with(d) && Path::new(file) != Path::new(d)
-            })
-        {
-            return Err("outside_allowed_directory");
+        if !self.direct {
+            if path != root.join(file)
+                || !self.directories.iter().any(|d| {
+                    safe_name(d) && Path::new(file).starts_with(d) && Path::new(file) != Path::new(d)
+                })
+            {
+                return Err("outside_allowed_directory");
+            }
         }
         // FluffOS may select the other suffix during object lookup.
         if path
@@ -152,17 +155,21 @@ impl Grant {
         {
             return Err("ambiguous_target");
         }
-        let executable = outside(root, self.lpccp.as_deref().ok_or("invalid_lpccp")?)
-            .filter(|p| {
-                p.file_name().is_some_and(|s| {
-                    if cfg!(windows) {
-                        s == "lpccp.exe"
-                    } else {
-                        s == "lpccp"
-                    }
+        let executable = if self.direct && self.lpccp.as_deref() == Some(Path::new("lpccp")) {
+            PathBuf::from("lpccp")
+        } else {
+            outside(root, self.lpccp.as_deref().ok_or("invalid_lpccp")?)
+                .filter(|p| {
+                    p.file_name().is_some_and(|s| {
+                        if cfg!(windows) {
+                            s == "lpccp.exe"
+                        } else {
+                            s == "lpccp"
+                        }
+                    })
                 })
-            })
-            .ok_or("invalid_lpccp")?;
+                .ok_or("invalid_lpccp")?
+        };
         let (driver, started, config) = self.identity(root)?;
         let timeout = self.timeout_ms.unwrap_or(15000);
         if !(100..=120000).contains(&timeout) {
@@ -177,11 +184,16 @@ impl Grant {
             started,
             id: service_id(&normalized),
             timeout: Duration::from_millis(timeout),
+            verify_identity: !self.direct,
         })
     }
 
     fn identity(&self, root: &Path) -> Result<(PathBuf, u64, PathBuf), &'static str> {
-        let driver = outside(root, &self.driver).ok_or("invalid_driver")?;
+        let driver = if self.direct {
+            PathBuf::new()
+        } else {
+            outside(root, &self.driver).ok_or("invalid_driver")?
+        };
         if !self.config.is_absolute() {
             return Err("invalid_config");
         }
@@ -203,13 +215,18 @@ impl Grant {
             return Err("project_mismatch");
         }
 
-        let started = self
-            .started
-            .parse::<u64>()
-            .map_err(|_| "invalid_identity")?;
-        if self.pid == 0 || started == 0 {
-            return Err("invalid_identity");
-        }
+        let started = if self.direct {
+            0
+        } else {
+            let started = self
+                .started
+                .parse::<u64>()
+                .map_err(|_| "invalid_identity")?;
+            if self.pid == 0 || started == 0 {
+                return Err("invalid_identity");
+            }
+            started
+        };
         #[cfg(windows)]
         {
             use std::os::windows::fs::MetadataExt;
@@ -259,6 +276,7 @@ struct Launch {
     started: u64,
     id: String,
     timeout: Duration,
+    verify_identity: bool,
 }
 
 impl Launch {
@@ -274,17 +292,107 @@ impl Launch {
 
 impl Runtime {
     pub fn new(root: PathBuf) -> Self {
-        let policy = std::env::var_os("LPC_MCP_AUTH_FILE").map(PathBuf::from);
-        Self { root, policy }
+        Self { root }
     }
 
     fn read(&self) -> Option<Policy> {
-        let path = outside(&self.root, self.policy.as_ref()?)?;
-        if path.metadata().ok()?.len() > 65536 {
+        self.direct_policy()
+    }
+
+    fn direct_policy(&self) -> Option<Policy> {
+        let manifest = self.root.join("lpc-support.json");
+        let text = fs::read_to_string(manifest).ok()?;
+        if text.len() > 65536 {
             return None;
         }
-        let text = fs::read_to_string(path).ok()?;
-        serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
+        let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+        let mcp = value.get("mcp")?.as_object()?;
+        if mcp.get("server")?.as_str()? != "lpc" || mcp.get("transport")?.as_str()? != "stdio" {
+            return None;
+        }
+        let runtime = mcp.get("runtime")?.as_object()?;
+        let mut allow = Vec::new();
+        if runtime.get("compile").and_then(Value::as_str) == Some("opt-in") {
+            allow.push(Action::Compile);
+        }
+        if runtime.get("test").and_then(Value::as_str) == Some("opt-in") {
+            allow.push(Action::Test);
+        }
+        if runtime.get("reload").and_then(Value::as_str) == Some("explicit") {
+            allow.push(Action::Reload);
+        }
+        if allow.is_empty() {
+            return None;
+        }
+        let config = value
+            .get("configHellPath")
+            .and_then(Value::as_str)
+            .unwrap_or("config.hell");
+        let config = self.root.join(config);
+        if !config.is_file() {
+            return None;
+        }
+        let local = value.get("compile")?.get("local")?.as_object()?;
+        if value.get("compile")?.get("mode")?.as_str()? != "local" {
+            return None;
+        }
+        let lpccp = if local.get("useSystemCommand").and_then(Value::as_bool) == Some(true) {
+            PathBuf::from("lpccp")
+        } else {
+            let path = local.get("lpccpPath")?.as_str()?;
+            self.root.join(path)
+        };
+        let debug = if runtime.get("debug").and_then(Value::as_str) == Some("explicit") {
+            mcp.get("debug").and_then(Value::as_object).and_then(|declaration| {
+                let heartbeat = declaration.get("heartbeat")?.as_str()?.to_owned();
+                if !safe_name(&heartbeat) {
+                    return None;
+                }
+                let mut port = declaration
+                    .get("port")
+                    .and_then(Value::as_u64)
+                    .map(|value| value as u16)
+                    .unwrap_or(0);
+                let mut token = String::new();
+                let config_text = fs::read_to_string(&config).ok()?;
+                for line in config_text.lines() {
+                    let Some((key, value)) = line.split('#').next().unwrap_or("").split_once(':') else {
+                        continue;
+                    };
+                    match key.trim().to_ascii_lowercase().as_str() {
+                        "debugger port" if port == 0 => port = value.trim().parse().unwrap_or(0),
+                        "debugger password" => token = value.trim().to_owned(),
+                        _ => {}
+                    }
+                }
+                (port != 0 && !token.is_empty()).then_some(debug::Config {
+                    port,
+                    token,
+                    heartbeat,
+                    pause_seconds: declaration.get("pauseSeconds").and_then(Value::as_u64),
+                })
+            })
+        } else {
+            None
+        };
+        Some(Policy {
+            instances: BTreeMap::from([(
+                "project".to_owned(),
+                Grant {
+                    direct: true,
+                    project: self.root.clone(),
+                    lpccp: Some(lpccp),
+                    debug,
+                    config,
+                    driver: PathBuf::new(),
+                    pid: 0,
+                    started: "0".to_owned(),
+                    directories: Vec::new(),
+                    allow,
+                    timeout_ms: Some(15000),
+                },
+            )]),
+        })
     }
 
     pub fn tools(&self) -> Vec<Value> {

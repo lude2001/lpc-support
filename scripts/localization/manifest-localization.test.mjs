@@ -90,14 +90,13 @@ test('localization references preserve technical identities except the known sni
     assert.deepEqual(manifest.contributes.breakpoints, [{ language: 'lpc' }]);
     const [adapter] = manifest.contributes.debuggers;
     assert.equal(adapter.type, 'lpc');
-    assert.deepEqual(adapter.initialConfigurations, [{type:'lpc',name:'%debug.attach%',request:'attach',instance:'dev'}]);
+    assert.deepEqual(adapter.initialConfigurations, [{type:'lpc',name:'%debug.attach%',request:'attach',instance:'project'}]);
     assert.deepEqual(adapter.configurationSnippets[0].body, adapter.initialConfigurations[0]);
     assert.deepEqual(manifest.contributes.commands.map(command => command.command), [
         'lpc.objects.refresh', 'lpc.objects.filter', 'lpc.objects.previous', 'lpc.objects.next',
         'lpc.startDriver', 'lpc.showVariables', 'lpc.scanFolder', 'lpc.compileFile', 'lpc.compileFolder',
         'lpc.manageCompilation', 'lpc.configureSimulatedEfuns', 'lpc.initProjectConfig',
-        'lpc.configureMcp', 'lpc.validateMcpSetup', 'lpc.enableLocalRuntimeTools', 'lpc.disableLocalRuntimeTools',
-        'lpc.confirmLocalRuntimeReload', 'lpc.confirmLocalRuntimeDebug',
+        'lpc.configureMcp', 'lpc.validateMcpSetup',
         'lpc.showFunctionDoc', 'lpc.showAnalysisInspector', 'lpc.rebuildWorkspaceIndex',
         'lpc.generateJavadoc', 'lpc.errorTree.refresh', 'lpc.errorTree.clear',
         'lpc.errorTree.openErrorLocation', 'lpc.errorTree.copyError'

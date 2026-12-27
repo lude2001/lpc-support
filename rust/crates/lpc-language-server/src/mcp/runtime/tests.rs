@@ -108,21 +108,16 @@ fn denies_missing_or_project_owned_grants_and_injected_paths() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .canonicalize()
         .unwrap();
-    for policy in [None, Some(root.join("Cargo.toml"))] {
-        let runtime = Runtime {
-            root: root.clone(),
-            policy,
-        };
-        assert!(runtime.tools().is_empty());
-        let call = Call::parse(
-            &json!({"name":"lpc_reload","arguments":{"instance":"local","file":"checks/a.c"}}),
-        )
-        .unwrap();
-        assert_eq!(
-            runtime.execute(call, &AtomicU64::new(0))["reason"],
-            "not_authorized"
-        );
-    }
+    let runtime = Runtime { root: root.clone() };
+    assert!(runtime.tools().is_empty());
+    let call = Call::parse(
+        &json!({"name":"lpc_reload","arguments":{"instance":"local","file":"checks/a.c"}}),
+    )
+    .unwrap();
+    assert_eq!(
+        runtime.execute(call, &AtomicU64::new(0))["reason"],
+        "not_authorized"
+    );
     for file in [
         "-q",
         "/abs.c",
@@ -135,6 +130,39 @@ fn denies_missing_or_project_owned_grants_and_injected_paths() {
         assert!(!safe_name(file));
     }
     assert!(Call::parse(&json!({"name":"lpc_test","arguments":{"instance":"dev","file":"checks/a.c","mode":"reload-loaded"}})).is_none());
+}
+
+#[test]
+fn derives_runtime_tools_from_project_configuration_without_auth_file() {
+    let root = std::env::temp_dir().join(format!("lpc-mcp-direct-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("config")).unwrap();
+    std::fs::create_dir_all(root.join("checks")).unwrap();
+    std::fs::write(
+        root.join("config/config.dev"),
+        "mudlib directory : ../\ndebugger port : 4711\ndebugger password : local-only\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("lpc-support.json"),
+        r#"{
+            "configHellPath":"config/config.dev",
+            "compile":{"mode":"local","local":{"useSystemCommand":true}},
+            "mcp":{"server":"lpc","transport":"stdio","runtime":{"compile":"opt-in","test":"opt-in","reload":"explicit","debug":"explicit"},"debug":{"heartbeat":"data/dap-pulse","pauseSeconds":30}}
+        }"#,
+    )
+    .unwrap();
+    let runtime = Runtime { root: root.canonicalize().unwrap() };
+    let names = runtime
+        .tools()
+        .into_iter()
+        .filter_map(|tool| tool["name"].as_str().map(str::to_owned))
+        .collect::<Vec<_>>();
+    assert!(names.contains(&"lpc_compile".to_owned()));
+    assert!(names.contains(&"lpc_test".to_owned()));
+    assert!(names.contains(&"lpc_reload".to_owned()));
+    assert!(runtime.tools().iter().any(|tool| tool["name"] == "lpc_attach"));
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[cfg(not(windows))]

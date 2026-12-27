@@ -7,9 +7,35 @@ Use the executable from the installed target-specific extension, or build it wit
 Use an absolute path for the executable and the root. On Windows append `.exe` to the command.
 After an extension upgrade, check the versioned installation path again.
 
+Projects may declare the expected server contract in `lpc-support.json`:
+
+```json
+{
+    "mcp": {
+        "server": "lpc",
+        "transport": "stdio",
+        "static": true,
+        "runtime": {
+            "compile": "opt-in",
+            "test": "opt-in",
+            "reload": "explicit",
+            "debug": "explicit"
+        }
+    }
+}
+```
+
+This is a project declaration, not a client registration file. It contains no executable
+path, credential or runtime grant. The AI client may use it to determine which LPC tools
+the project expects, while the client keeps its own MCP registration. Projects without
+the declaration remain compatible with the default static tool contract.
+
 从当前平台的扩展安装目录选择二进制，或用 `npm run build:rust` 构建。
 每个可信项目独立启动一个进程。命令和项目根建议使用绝对路径，Windows 需加 `.exe`。
 升级扩展后重新核对安装路径。以下为通用 stdio 配置示例。
+
+项目也可以在 `lpc-support.json` 中声明预期的 MCP 契约。这个区块只描述项目能力，
+不保存客户端配置路径、凭据或运行时授权。没有该区块的旧项目仍按默认只读工具契约兼容。
 
 ```json
 {
@@ -110,8 +136,8 @@ Save to disk and retry if the filesystem has not delivered its event yet.
 Configuration changes and lost events trigger a full rebuild. Restart if the watcher fails.
 It reads analysis settings from `lpc-support.json` and its project-relative `configHellPath`
 (default `config.hell`). The root cannot be overridden by a tool call.
-No runtime operations are enabled by default. See [local runtime grants](mcp-runtime.md)
-for the separate Windows integration. Remove the stdio entry to disable MCP.
+The static section above documents the five read-only tools. Runtime tools are listed from
+the project's MCP declaration and reuse its existing driver and `lpccp`; see [local runtime tools](mcp-runtime.md). Remove the stdio entry to disable MCP.
 
 首次有效查询建立独立内存索引，不读取未保存缓冲区，也不共用 LSP 可写缓存。
 收到文件通知后，下次查询更新变更文件及其依赖方，递增快照版本并废弃旧游标。
@@ -119,6 +145,7 @@ for the separate Windows integration. Remove the stdio entry to disable MCP.
 传入 `params._meta.progressToken` 可收到建索引、失效、重建、就绪和完成通知。
 `analysisComplete=false` 表示有文件被跳过，不能按诊断为空判断项目已通过。
 只读取预处理定义、实例解析映射和驱动配置中的分析路径，不执行编译配置。
+上面的静态部分只描述五项只读工具。运行时工具由项目 MCP 声明决定，并复用项目现有的 driver 与 `lpccp`，详见[本机运行时工具](mcp-runtime.md)。
 遇到 `invalid_path` 或 `invalid_config` 请核对项目根与配置路径，禁止越界和链接逃逸。
 遇到 `invalid_position` 请检查行列及 UTF-16 边界，遇到 `invalid_cursor` 请从第一页重新查询。
 若索引失败，请先检查文件权限和 UTF-8 编码。遇到 `watch_failed` 请检查系统的目录监听额度并重启。移除 stdio 配置即可停用 MCP。

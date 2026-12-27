@@ -49,6 +49,12 @@ describe('LpcProjectConfigSnapshotService', () => {
                     instanceResolutionFunctions: {
                         this_player: ['/clone/user/user']
                     },
+                    mcp: {
+                        server: 'lpc' as const,
+                        transport: 'stdio' as const,
+                        static: true,
+                        runtime: { compile: 'opt-in' as const, reload: 'explicit' as const }
+                    },
                     resolved: {
                         masterFile: '/adm/obj/master',
                         includeDirectories: ['include']
@@ -61,6 +67,12 @@ describe('LpcProjectConfigSnapshotService', () => {
                     preprocessorDefines: ['NEXT_OBJECT'],
                     instanceResolutionFunctions: {
                         get_actor: ['/adm/objects/player']
+                    },
+                    mcp: {
+                        server: 'lpc' as const,
+                        transport: 'stdio' as const,
+                        static: true,
+                        runtime: { test: 'opt-in' as const, debug: 'explicit' as const }
                     },
                     resolved: {
                         masterFile: '/adm/obj/master'
@@ -80,8 +92,17 @@ describe('LpcProjectConfigSnapshotService', () => {
         });
         expect(firstSnapshot?.resolvedConfig?.includeDirectories).toEqual(['include']);
         expect(firstSnapshot?.preprocessorDefines).toEqual(['BASE_OBJECT']);
+        expect(firstSnapshot?.mcp).toEqual({
+            server: 'lpc',
+            transport: 'stdio',
+            static: true,
+            runtime: { compile: 'opt-in', reload: 'explicit' }
+        });
         firstSnapshot?.preprocessorDefines?.push('MUTATED_OBJECT');
         firstSnapshot?.instanceResolutionFunctions?.this_player.push('/mutated');
+        if (firstSnapshot?.mcp?.runtime) {
+            firstSnapshot.mcp.runtime.compile = 'opt-in';
+        }
 
         expect(service.getWorkspaceProjectConfig('D:/workspace')?.preprocessorDefines).toEqual(['BASE_OBJECT']);
         expect(service.getWorkspaceProjectConfig('D:/workspace')?.instanceResolutionFunctions).toEqual({
@@ -98,6 +119,12 @@ describe('LpcProjectConfigSnapshotService', () => {
             get_actor: ['/adm/objects/player']
         });
         expect(service.getWorkspaceProjectConfig('D:/workspace')?.preprocessorDefines).toEqual(['NEXT_OBJECT']);
+        expect(service.getWorkspaceProjectConfig('D:/workspace')?.mcp).toEqual({
+            server: 'lpc',
+            transport: 'stdio',
+            static: true,
+            runtime: { test: 'opt-in', debug: 'explicit' }
+        });
         expect(projectConfigService.loadForWorkspace).toHaveBeenCalledTimes(2);
         expect(onDidChange).toHaveBeenCalledWith('D:/workspace');
     });

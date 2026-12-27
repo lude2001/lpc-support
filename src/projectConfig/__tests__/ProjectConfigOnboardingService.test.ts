@@ -254,6 +254,17 @@ describe('ProjectConfigOnboardingService', () => {
         expect(created).toBe(true);
         const written = JSON.parse(fs.readFileSync(path.join(workspaceRoot, 'lpc-support.json'), 'utf8'));
         expect(written.configHellPath).toBe('etc/config.hell');
+        expect(written.mcp).toEqual({
+            server: 'lpc',
+            transport: 'stdio',
+            static: true,
+            runtime: {
+                compile: 'opt-in',
+                test: 'opt-in',
+                reload: 'explicit',
+                debug: 'explicit'
+            }
+        });
         expect(snapshotService.refreshWorkspaceSnapshot).toHaveBeenCalledWith(workspaceRoot);
     });
 

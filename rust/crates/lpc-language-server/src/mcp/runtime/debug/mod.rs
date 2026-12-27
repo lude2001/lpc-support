@@ -42,10 +42,10 @@ pub(in crate::mcp) fn parse(p: &Value) -> Option<Call> {
 #[derive(Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Config {
-    port: u16,
-    token: String,
-    heartbeat: String,
-    pause_seconds: Option<u64>,
+    pub(super) port: u16,
+    pub(super) token: String,
+    pub(super) heartbeat: String,
+    pub(super) pause_seconds: Option<u64>,
 }
 
 fn grant(rt: &Runtime, name: &str) -> Result<Grant> {
@@ -94,7 +94,9 @@ fn connect(rt: &Runtime, g: &Grant) -> Result<(TcpStream, PathBuf, Duration)> {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, cfg.port));
     let socket = TcpStream::connect_timeout(&address, Duration::from_secs(1))
         .map_err(|_| "dap_port_closed")?;
-    verify_peer(&socket, g, &driver, started, cfg.port)?;
+    if !g.direct {
+        verify_peer(&socket, g, &driver, started, cfg.port)?;
+    }
     Ok((socket, heartbeat, Duration::from_secs(seconds)))
 }
 

@@ -4,7 +4,6 @@ import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import {
     createMcpServerEntry,
-    clearMcpRuntimeEnvironment,
     getMcpConfigPath,
     serializeMcpConfig,
     type StaticMcpProbe,
@@ -57,44 +56,6 @@ describe('MCP setup helpers', () => {
         });
     });
 
-    test('serializes runtime environment only when explicitly enabled', () => {
-        const entry = createMcpServerEntry('lpc-language-server', root, {
-            LPC_MCP_AUTH_FILE: 'C:/Users/test/AppData/lpc-runtime.json'
-        });
-
-        expect(JSON.parse(serializeMcpConfig(entry)).mcpServers.lpc.env).toEqual({
-            LPC_MCP_AUTH_FILE: 'C:/Users/test/AppData/lpc-runtime.json'
-        });
-    });
-
-    test('removes only the runtime environment from an existing configuration', async () => {
-        const configPath = getMcpConfigPath(root, 'workspace');
-        fs.writeFileSync(configPath, JSON.stringify({
-            mcpServers: {
-                lpc: {
-                    command: 'lpc-language-server',
-                    args: ['--mcp'],
-                    env: {
-                        LPC_MCP_AUTH_FILE: 'C:/Users/test/runtime.json',
-                        KEEP_ME: '1'
-                    }
-                }
-            }
-        }));
-
-        await clearMcpRuntimeEnvironment(configPath);
-
-        expect(JSON.parse(fs.readFileSync(configPath, 'utf8'))).toEqual({
-            mcpServers: {
-                lpc: {
-                    command: 'lpc-language-server',
-                    args: ['--mcp'],
-                    env: { KEEP_ME: '1' }
-                }
-            }
-        });
-    });
-
     test('validates the sidecar, project config and static MCP tool list', async () => {
         const sidecar = path.join(root, 'lpc-language-server');
         const configHell = path.join(root, 'config', 'config.hell');
@@ -103,7 +64,18 @@ describe('MCP setup helpers', () => {
         fs.writeFileSync(configHell, 'mudlib directory : .\n');
         fs.writeFileSync(path.join(root, 'lpc-support.json'), JSON.stringify({
             version: 1,
-            configHellPath: 'config/config.hell'
+            configHellPath: 'config/config.hell',
+            mcp: {
+                server: 'lpc',
+                transport: 'stdio',
+                static: true,
+                runtime: {
+                    compile: 'opt-in',
+                    test: 'opt-in',
+                    reload: 'explicit',
+                    debug: 'explicit'
+                }
+            }
         }));
 
         const probe: StaticMcpProbe = jest.fn(async () => ({
@@ -118,6 +90,51 @@ describe('MCP setup helpers', () => {
 
         expect(result.ok).toBe(true);
         expect(result.checks.every((check) => check.status === 'pass')).toBe(true);
+        expect(result.checks.find((check) => check.id === 'mcp-declaration')?.detail)
+            .toContain('LPC MCP server');
+    });
+
+    test('warns when a legacy project has no MCP declaration', async () => {
+        const sidecar = path.join(root, 'lpc-language-server');
+        const configHell = path.join(root, 'config.hell');
+        fs.writeFileSync(sidecar, 'sidecar');
+        fs.writeFileSync(configHell, 'mudlib directory : .\n');
+        fs.writeFileSync(path.join(root, 'lpc-support.json'), JSON.stringify({
+            version: 1,
+            configHellPath: 'config.hell'
+        }));
+
+        const result = await validateMcpSetup({
+            projectRoot: root,
+            sidecarCommand: sidecar,
+            probe: jest.fn(async () => ({ ok: true, detail: 'static MCP is ready with 5 tools' }))
+        });
+
+        expect(result.ok).toBe(true);
+        expect(result.checks.find((check) => check.id === 'mcp-declaration')).toEqual(expect.objectContaining({
+            status: 'warn'
+        }));
+    });
+
+    test('fails an invalid MCP declaration without attempting runtime authorization', async () => {
+        const sidecar = path.join(root, 'lpc-language-server');
+        fs.writeFileSync(sidecar, 'sidecar');
+        fs.writeFileSync(path.join(root, 'lpc-support.json'), JSON.stringify({
+            version: 1,
+            configHellPath: 'config.hell',
+            mcp: { server: 'other', transport: 'tcp' }
+        }));
+
+        const probe = jest.fn(async () => ({ ok: true, detail: 'static MCP is ready with 5 tools' }));
+        const result = await validateMcpSetup({
+            projectRoot: root,
+            sidecarCommand: sidecar,
+            probe
+        });
+
+        expect(result.ok).toBe(false);
+        expect(result.checks.find((check) => check.id === 'mcp-declaration')?.status).toBe('fail');
+        expect(probe).toHaveBeenCalledTimes(1);
     });
 
     test('reports invalid configHellPath without attempting runtime authorization', async () => {

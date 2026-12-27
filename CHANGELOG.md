@@ -2,7 +2,15 @@
 
 所有 LPC[FluffOS] 扩展的重要用户可见变更都会记录在此文件中。
 
-## [Unreleased]
+## [0.64.5] - 2026-12-27
+
+- Runtime MCP now reuses the project's existing driver and `lpccp` configuration directly. No separate authorization file, isolated driver instance or special driver startup arguments are required.
+- 运行时 MCP 现在直接复用项目现有的 driver 和 `lpccp` 配置。不再要求单独授权文件、隔离 driver 实例或特殊启动参数。
+- Removed the local runtime authorization and confirmation commands from the extension. Runtime tool availability follows the project's `lpc-support.json` MCP declaration.
+- 移除扩展中的本地运行时授权和确认命令。运行时工具是否出现由项目 `lpc-support.json` 中的 MCP 声明决定。
+
+- Added an optional `mcp` declaration to `lpc-support.json`. Projects can describe the LPC stdio server and its opt-in runtime capabilities without storing client-specific paths or credentials. Existing projects without the declaration remain compatible.
+- 新增 `lpc-support.json` 的可选 `mcp` 声明区块。项目可以描述 LPC stdio server 及所需的运行时能力，不保存客户端专用路径或凭据。没有该声明的旧项目继续兼容。
 
 ## [0.64.3] - 2026-12-26
 

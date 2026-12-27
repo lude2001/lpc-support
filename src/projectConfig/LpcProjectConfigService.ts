@@ -2,7 +2,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseConfigHell } from './configHellParser';
 import {
+    createDefaultLpcMcpProjectConfig,
     LpcCompileConfig,
+    normalizeLpcMcpProjectConfig,
+    LpcMcpProjectConfig,
     LpcProjectConfig,
     LpcResolvedConfig
 } from './LpcProjectConfig';
@@ -63,7 +66,7 @@ export class LpcProjectConfigService {
             const raw = await fs.promises.readFile(configPath, 'utf8');
             const parsed = JSON.parse(raw) as LpcProjectConfig;
             const authored = this.toAuthoredProjectConfig(parsed);
-            if (this.hasGeneratedProjectConfigFields(parsed)) {
+            if (this.hasGeneratedProjectConfigFields(parsed) || this.hasDroppedAuthoredFields(parsed, authored)) {
                 await this.writeConfigFile(configPath, authored);
             }
 
@@ -92,7 +95,8 @@ export class LpcProjectConfigService {
 
         const created: LpcProjectConfig = {
             version: 1,
-            configHellPath
+            configHellPath,
+            mcp: createDefaultLpcMcpProjectConfig()
         };
         await this.writeConfigFile(configPath, created);
 
@@ -303,12 +307,21 @@ export class LpcProjectConfigService {
             authored.compile = config.compile;
         }
 
+        const mcp = normalizeLpcMcpProjectConfig(config.mcp);
+        if (mcp) {
+            authored.mcp = mcp;
+        }
+
         return authored;
     }
 
     private hasGeneratedProjectConfigFields(config: LpcProjectConfig): boolean {
         return config.resolved !== undefined
             || config.lastSyncedAt !== undefined;
+    }
+
+    private hasDroppedAuthoredFields(config: LpcProjectConfig, authored: LpcProjectConfig): boolean {
+        return config.mcp !== undefined && authored.mcp === undefined;
     }
 }
 

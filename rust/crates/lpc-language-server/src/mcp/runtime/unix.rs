@@ -53,7 +53,9 @@ fn verify_process(grant: &Launch) -> Result<(), &'static str> {
 }
 
 pub(super) fn check(grant: &Launch) -> Result<(), &'static str> {
-    verify_process(grant)?;
+    if grant.verify_identity {
+        verify_process(grant)?;
+    }
     let path = endpoint(&grant.id);
     let metadata = fs::metadata(&path).map_err(|_| "service_unavailable")?;
     if !metadata.file_type().is_socket() || metadata.uid() != unsafe { libc::geteuid() } {

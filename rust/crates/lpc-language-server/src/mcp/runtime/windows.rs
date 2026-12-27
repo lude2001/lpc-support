@@ -33,6 +33,9 @@ pub(super) fn check(grant: &Launch) -> Result<(), &'static str> {
                 "service_unavailable"
             }
         })?;
+    if !grant.verify_identity {
+        return Ok(());
+    }
     let mut pid = 0;
     // SAFETY: pipe owns the live handle; the PID output is writable.
     if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut pid) } == 0

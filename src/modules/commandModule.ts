@@ -11,7 +11,6 @@ import type { LspClientManager } from '../lsp/client/LspClientManager';
 import { resolveLanguageServerRuntime } from '../lsp/client/languageServerRuntime';
 import {
     formatMcpValidationReport,
-    clearMcpRuntimeEnvironment,
     getMcpConfigPath,
     createMcpServerEntry,
     serializeMcpConfig,
@@ -19,12 +18,7 @@ import {
     writeMcpConfigFile,
     type McpConfigTarget
 } from '../mcp/mcpSetup';
-import {
-    activateLocalRuntimeTools,
-    disableLocalRuntimeTools,
-    MCP_RUNTIME_AUTH_ENV,
-    type RuntimeOptionalAction
-} from '../mcp/runtimeActivation';
+import { syncStableMcpRuntime } from '../mcp/stableMcpRuntime';
 import { getLpcprjStartCommand, hasLpcprjCommand } from '../utils/lpcprj';
 
 type CompilationMode = 'local' | 'remote';
@@ -187,7 +181,8 @@ export function registerCommands(
             return;
         }
 
-        const entry = createMcpServerEntry(runtime.command, workspaceRoot);
+        const mcpCommand = await syncStableMcpRuntime(runtime.command);
+        const entry = createMcpServerEntry(mcpCommand, workspaceRoot);
         if (selected.target === 'clipboard') {
             await vscode.env.clipboard.writeText(serializeMcpConfig(entry));
             vscode.window.showInformationMessage(vscode.l10n.t('Copied a read-only LPC MCP configuration to the clipboard.'));
@@ -230,163 +225,6 @@ export function registerCommands(
             vscode.window.showInformationMessage(vscode.l10n.t('LPC MCP setup is valid. Static tools are available.'));
         } else {
             vscode.window.showWarningMessage(vscode.l10n.t('LPC MCP setup needs attention. See the LPC MCP output for details.'));
-        }
-    });
-
-    const configureRuntimeCapabilities = async (
-        extraActions: RuntimeOptionalAction[] = [],
-        preserveExistingActions = false
-    ): Promise<void> => {
-        const workspaceRoot = await resolveProjectConfigWorkspaceRoot();
-        if (!workspaceRoot) {
-            return;
-        }
-
-        const compileConfig = await projectConfigService.getCompileConfigForWorkspace(workspaceRoot);
-        if (compileConfig?.mode !== 'local') {
-            vscode.window.showWarningMessage(vscode.l10n.t('Local runtime tools reuse the project local compile mode. Set compile.mode to local first.'));
-            return;
-        }
-        const useSystemCommand = compileConfig.local?.useSystemCommand === true;
-        const configuredLpccpPath = compileConfig.local?.lpccpPath
-            ? projectConfigService.resolveWorkspacePath(workspaceRoot, compileConfig.local.lpccpPath)
-            : undefined;
-        if (!useSystemCommand && !configuredLpccpPath
-            && !(extraActions.length > 0 && extraActions.every((action) => action === 'debug'))) {
-            vscode.window.showWarningMessage(vscode.l10n.t('Set compile.local.lpccpPath before enabling local runtime tools.'));
-            return;
-        }
-
-        if (extraActions.length > 0) {
-            const actionText = extraActions.includes('reload')
-                ? vscode.l10n.t('reload live LPC objects')
-                : vscode.l10n.t('attach a debugger that can pause the driver');
-            const confirm = vscode.l10n.t('Confirm');
-            const confirmed = await vscode.window.showWarningMessage(
-                vscode.l10n.t('This will enable permission to {0}. The operation can change or pause the local driver. Continue?', actionText),
-                { modal: true },
-                confirm
-            );
-            if (confirmed !== confirm) {
-                return;
-            }
-        }
-
-        let runtime: ReturnType<typeof resolveLanguageServerRuntime>;
-        try {
-            runtime = resolveLanguageServerRuntime(context);
-        } catch (error) {
-            vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
-            return;
-        }
-
-        let sourcePolicyPath = process.env[MCP_RUNTIME_AUTH_ENV];
-        if (!sourcePolicyPath) {
-            const selected = await vscode.window.showOpenDialog({
-                canSelectMany: false,
-                canSelectFiles: true,
-                canSelectFolders: false,
-                openLabel: vscode.l10n.t('Select the existing LPC runtime policy'),
-                filters: { [vscode.l10n.t('JSON files')]: ['json'] }
-            });
-            sourcePolicyPath = selected?.[0]?.fsPath;
-        }
-        if (!sourcePolicyPath) {
-            return;
-        }
-
-        const actionDescription = extraActions.includes('reload')
-            ? vscode.l10n.t('Enable reload in the selected MCP configuration.')
-            : extraActions.includes('debug')
-                ? vscode.l10n.t('Enable debugger tools in the selected MCP configuration.')
-                : vscode.l10n.t('Enable compile and test for this local development driver.');
-        const selected = await vscode.window.showQuickPick<McpConfigTargetQuickPickItem>([
-            {
-                label: vscode.l10n.t('Use Cursor project MCP configuration'),
-                description: actionDescription,
-                target: 'cursor'
-            },
-            {
-                label: vscode.l10n.t('Use portable workspace MCP configuration'),
-                description: actionDescription,
-                target: 'workspace'
-            }
-        ], { placeHolder: vscode.l10n.t('Choose where to update local runtime tools') });
-        if (!selected || selected.target === 'clipboard') {
-            return;
-        }
-
-        let activationPolicyPath: string | undefined;
-        try {
-            const activation = await activateLocalRuntimeTools(
-                context.globalStoragePath,
-                workspaceRoot,
-                sourcePolicyPath,
-                { useSystemCommand, configuredLpccpPath, extraActions, preserveExistingActions }
-            );
-            activationPolicyPath = activation.policyPath;
-            const configPath = getMcpConfigPath(workspaceRoot, selected.target);
-            const entry = createMcpServerEntry(runtime.command, workspaceRoot, {
-                [MCP_RUNTIME_AUTH_ENV]: activation.policyPath
-            });
-            await writeMcpConfigFile(configPath, entry);
-            const actionSummary = activation.actions.join(', ');
-            vscode.window.showInformationMessage(
-                vscode.l10n.t('Enabled local runtime capabilities ({0}) for {1}. Reload the MCP server to refresh its tool list.', actionSummary, activation.instanceNames.join(', '))
-            );
-        } catch (error) {
-            if (activationPolicyPath) {
-                await disableLocalRuntimeTools(context.globalStoragePath, workspaceRoot).catch(() => undefined);
-            }
-            vscode.window.showErrorMessage(
-                vscode.l10n.t('Failed to update local runtime tools: {0}', error instanceof Error ? error.message : String(error))
-            );
-        }
-    };
-
-    register(context, 'lpc.enableLocalRuntimeTools', async () => {
-        await configureRuntimeCapabilities();
-    });
-
-    register(context, 'lpc.confirmLocalRuntimeReload', async () => {
-        await configureRuntimeCapabilities(['reload'], true);
-    });
-
-    register(context, 'lpc.confirmLocalRuntimeDebug', async () => {
-        await configureRuntimeCapabilities(['debug'], true);
-    });
-
-    register(context, 'lpc.disableLocalRuntimeTools', async () => {
-        const workspaceRoot = await resolveProjectConfigWorkspaceRoot();
-        if (!workspaceRoot) {
-            return;
-        }
-
-        const selected = await vscode.window.showQuickPick<McpConfigTargetQuickPickItem>([
-            {
-                label: vscode.l10n.t('Disable runtime tools in Cursor project MCP configuration'),
-                description: vscode.l10n.t('Remove the local runtime environment from .cursor/mcp.json.'),
-                target: 'cursor'
-            },
-            {
-                label: vscode.l10n.t('Disable runtime tools in portable workspace MCP configuration'),
-                description: vscode.l10n.t('Remove the local runtime environment from .mcp.json.'),
-                target: 'workspace'
-            }
-        ], { placeHolder: vscode.l10n.t('Choose where to disable local runtime tools') });
-        if (!selected || selected.target === 'clipboard') {
-            return;
-        }
-
-        try {
-            await disableLocalRuntimeTools(context.globalStoragePath, workspaceRoot);
-            const configPath = getMcpConfigPath(workspaceRoot, selected.target);
-            await clearMcpRuntimeEnvironment(configPath);
-            vscode.window.showInformationMessage(vscode.l10n.t('Disabled local runtime tools for this workspace.'));
-        } catch (error) {
-            vscode.window.showErrorMessage(
-                vscode.l10n.t('Failed to disable local runtime tools: {0}', error instanceof Error ? error.message : String(error))
-            );
         }
     });
 

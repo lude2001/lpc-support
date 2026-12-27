@@ -1,6 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import type { LanguageWorkspaceProjectConfig } from './LpcProjectConfig';
+import type { LanguageWorkspaceProjectConfig, LpcMcpProjectConfig } from './LpcProjectConfig';
 import type { LpcProjectConfigService } from './LpcProjectConfigService';
 
 export class LpcProjectConfigSnapshotService implements vscode.Disposable {
@@ -62,6 +62,7 @@ export class LpcProjectConfigSnapshotService implements vscode.Disposable {
                     ? [...projectConfig.preprocessorDefines]
                     : undefined,
                 instanceResolutionFunctions: cloneInstanceResolutionFunctions(projectConfig?.instanceResolutionFunctions),
+                mcp: cloneMcpProjectConfig(projectConfig?.mcp),
                 resolvedConfig: projectConfig?.resolved,
                 lastSyncedAt: projectConfig?.lastSyncedAt
             });
@@ -165,6 +166,7 @@ function cloneProjectConfig(config: LanguageWorkspaceProjectConfig): LanguageWor
         ...config,
         preprocessorDefines: config.preprocessorDefines ? [...config.preprocessorDefines] : undefined,
         instanceResolutionFunctions: cloneInstanceResolutionFunctions(config.instanceResolutionFunctions),
+        mcp: cloneMcpProjectConfig(config.mcp),
         resolvedConfig: config.resolvedConfig
             ? {
                 ...config.resolvedConfig,
@@ -173,6 +175,20 @@ function cloneProjectConfig(config: LanguageWorkspaceProjectConfig): LanguageWor
                     : undefined
             }
             : undefined
+    };
+}
+
+function cloneMcpProjectConfig(config: LanguageWorkspaceProjectConfig['mcp']): LpcMcpProjectConfig | undefined {
+    if (!config) {
+        return undefined;
+    }
+
+    return {
+        server: config.server,
+        transport: config.transport,
+        static: config.static,
+        runtime: config.runtime ? { ...config.runtime } : undefined,
+        debug: config.debug ? { ...config.debug } : undefined
     };
 }
 

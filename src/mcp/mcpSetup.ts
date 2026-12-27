@@ -3,6 +3,7 @@ import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { createInterface } from 'readline';
+import { normalizeLpcMcpProjectConfig } from '../projectConfig/LpcProjectConfig';
 
 export const STATIC_MCP_TOOL_NAMES = [
     'lpc_definition',
@@ -21,7 +22,7 @@ export interface McpServerEntry {
 }
 
 export interface McpCheck {
-    id: 'workspace' | 'sidecar' | 'project-config' | 'config-hell' | 'static-mcp';
+    id: 'workspace' | 'sidecar' | 'project-config' | 'mcp-declaration' | 'config-hell' | 'static-mcp';
     status: 'pass' | 'warn' | 'fail';
     detail: string;
 }
@@ -54,42 +55,6 @@ export function createMcpServerEntry(
         args: ['--mcp', '--project', projectRoot],
         ...(env ? { env } : {})
     };
-}
-
-export async function clearMcpRuntimeEnvironment(configPath: string): Promise<void> {
-    if (!fs.existsSync(configPath)) {
-        return;
-    }
-    const raw = await fs.promises.readFile(configPath, 'utf8');
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('MCP configuration must be a JSON object.');
-    }
-    const config = parsed as Record<string, unknown>;
-    const servers = config.mcpServers;
-    if (servers === undefined) {
-        return;
-    }
-    if (!servers || typeof servers !== 'object' || Array.isArray(servers)) {
-        throw new Error('MCP configuration mcpServers must be a JSON object.');
-    }
-    const lpc = (servers as Record<string, unknown>).lpc;
-    if (!lpc || typeof lpc !== 'object' || Array.isArray(lpc)) {
-        return;
-    }
-    const entry = lpc as Record<string, unknown>;
-    const env = entry.env;
-    if (!env || typeof env !== 'object' || Array.isArray(env)) {
-        return;
-    }
-    const nextEnv = { ...(env as Record<string, unknown>) };
-    delete nextEnv.LPC_MCP_AUTH_FILE;
-    if (Object.keys(nextEnv).length > 0) {
-        entry.env = nextEnv;
-    } else {
-        delete entry.env;
-    }
-    await fs.promises.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
 }
 
 export function serializeMcpConfig(entry: McpServerEntry): string {
@@ -162,7 +127,7 @@ export async function validateMcpSetup(options: {
     });
 
     const projectConfigPath = path.join(projectRoot, 'lpc-support.json');
-    let projectConfig: { configHellPath?: unknown } | undefined;
+    let projectConfig: { configHellPath?: unknown; mcp?: unknown } | undefined;
     if (!fs.existsSync(projectConfigPath)) {
         checks.push({
             id: 'project-config',
@@ -175,7 +140,7 @@ export async function validateMcpSetup(options: {
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
                 throw new Error('not an object');
             }
-            projectConfig = parsed as { configHellPath?: unknown };
+            projectConfig = parsed as { configHellPath?: unknown; mcp?: unknown };
             checks.push({ id: 'project-config', status: 'pass', detail: 'lpc-support.json is valid' });
         } catch {
             checks.push({ id: 'project-config', status: 'fail', detail: 'lpc-support.json is not valid JSON' });
@@ -202,6 +167,29 @@ export async function validateMcpSetup(options: {
             id: 'config-hell',
             status: configHellExists ? 'pass' : 'fail',
             detail: configHellExists ? 'configHellPath exists' : 'configHellPath does not point to a file'
+        });
+    }
+
+    if (!projectConfig) {
+        checks.push({
+            id: 'mcp-declaration',
+            status: 'warn',
+            detail: 'MCP declaration was not checked because lpc-support.json is unavailable'
+        });
+    } else if (projectConfig.mcp === undefined) {
+        checks.push({
+            id: 'mcp-declaration',
+            status: 'warn',
+            detail: 'lpc-support.json does not declare an MCP server; static MCP can still use the default contract'
+        });
+    } else {
+        const mcp = normalizeLpcMcpProjectConfig(projectConfig.mcp);
+        checks.push({
+            id: 'mcp-declaration',
+            status: mcp ? 'pass' : 'fail',
+            detail: mcp
+                ? 'project declares the LPC MCP server over stdio'
+                : 'lpc-support.json has an invalid mcp declaration; expected server "lpc" and transport "stdio"'
         });
     }
 

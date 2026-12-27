@@ -2,7 +2,7 @@
   "name": "lpc-support",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.64.3",
+  "version": "0.64.5",
   "publisher": "ludexiang",
   "author": {
     "name": "easyCat",
@@ -73,25 +73,53 @@
     "undici": "7.28.0"
   },
   "contributes": {
-    "breakpoints": [{ "language": "lpc" }],
-    "debuggers": [{
-      "type": "lpc",
-      "label": "LPC (FluffOS)",
-      "languages": ["lpc"],
-      "configurationAttributes": {
-        "attach": {
-          "required": ["instance"],
-          "properties": {
-            "instance": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "%debug.instance%" }
+    "breakpoints": [
+      {
+        "language": "lpc"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "lpc",
+        "label": "LPC (FluffOS)",
+        "languages": [
+          "lpc"
+        ],
+        "configurationAttributes": {
+          "attach": {
+            "required": [
+              "instance"
+            ],
+            "properties": {
+              "instance": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                "description": "%debug.instance%"
+              }
+            }
           }
-        }
-      },
-      "initialConfigurations": [{ "name": "%debug.attach%", "request": "attach", "type": "lpc", "instance": "dev" }],
-      "configurationSnippets": [{
-        "label": "%debug.attach%",
-        "body": { "name": "%debug.attach%", "request": "attach", "type": "lpc", "instance": "dev" }
-      }]
-    }],
+        },
+        "initialConfigurations": [
+          {
+            "name": "%debug.attach%",
+            "request": "attach",
+            "type": "lpc",
+            "instance": "project"
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "%debug.attach%",
+            "body": {
+              "name": "%debug.attach%",
+              "request": "attach",
+              "type": "lpc",
+              "instance": "project"
+            }
+          }
+        ]
+      }
+    ],
     "languages": [
       {
         "id": "lpc",
@@ -193,26 +221,6 @@
       {
         "command": "lpc.validateMcpSetup",
         "title": "%commands.lpc.validateMcpSetup.title%",
-        "category": "%commands.category.lpc%"
-      },
-      {
-        "command": "lpc.enableLocalRuntimeTools",
-        "title": "%commands.lpc.enableLocalRuntimeTools.title%",
-        "category": "%commands.category.lpc%"
-      },
-      {
-        "command": "lpc.disableLocalRuntimeTools",
-        "title": "%commands.lpc.disableLocalRuntimeTools.title%",
-        "category": "%commands.category.lpc%"
-      },
-      {
-        "command": "lpc.confirmLocalRuntimeReload",
-        "title": "%commands.lpc.confirmLocalRuntimeReload.title%",
-        "category": "%commands.category.lpc%"
-      },
-      {
-        "command": "lpc.confirmLocalRuntimeDebug",
-        "title": "%commands.lpc.confirmLocalRuntimeDebug.title%",
         "category": "%commands.category.lpc%"
       },
       {
@@ -351,7 +359,13 @@
       ]
     },
     "views": {
-      "debug": [{ "id": "lpcObjects", "name": "%views.lpcObjects.name%", "when": "debugType == lpc" }],
+      "debug": [
+        {
+          "id": "lpcObjects",
+          "name": "%views.lpcObjects.name%",
+          "when": "debugType == lpc"
+        }
+      ],
       "lpc-activitybar": [
         {
           "id": "lpcErrorTree",

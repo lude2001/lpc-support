@@ -73,8 +73,8 @@ fn message(reason: &str, zh: bool) -> String {
             "调试器占用或实例身份不符。请先断开原调试器。",
         ),
         "debug_not_authorized" => (
-            "Check LPC_MCP_AUTH_FILE and the selected project and instance.",
-            "请检查 LPC_MCP_AUTH_FILE、所选项目和实例授权。",
+            "Check the project's MCP debug declaration and the current driver configuration.",
+            "请检查项目 MCP 调试声明和当前 driver 配置。",
         ),
         "unsupported_driver" | "dap_port_closed" | "debugger_disabled_or_unprotected" => (
             "Use a DAP-capable FluffOS build with a protected loopback debugger port.",

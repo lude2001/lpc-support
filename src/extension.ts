@@ -9,10 +9,14 @@ import { registerCommands, registerWorkspaceIndexRebuildCommand } from './module
 import { getRegisteredProjectConfigService, registerCoreServices } from './modules/coreModule';
 import { registerDiagnostics } from './modules/diagnosticsModule';
 import { registerUI } from './modules/uiModule';
+import { resolveLanguageServerRuntime } from './lsp/client/languageServerRuntime';
+import { syncStableMcpRuntime } from './mcp/stableMcpRuntime';
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
     const registry = new ServiceRegistry();
     context.subscriptions.push(registry);
+
+    await refreshStableMcpRuntime(context);
 
     await registerCoreServices(registry, context);
     registerUI(registry, context);
@@ -33,6 +37,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             registerRebuildCommand: (handler) => registerWorkspaceIndexRebuildCommand(context, handler),
             onIndexReady: () => FunctionDocPanel.refreshCurrent()
         });
+    }
+}
+
+async function refreshStableMcpRuntime(context: vscode.ExtensionContext): Promise<void> {
+    if (typeof context.asAbsolutePath !== 'function') {
+        return;
+    }
+
+    try {
+        const runtime = resolveLanguageServerRuntime(context);
+        await syncStableMcpRuntime(runtime.command);
+    } catch (error) {
+        console.warn('LPC MCP stable runtime refresh skipped.', error);
     }
 }
 

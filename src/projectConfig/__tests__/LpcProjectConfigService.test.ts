@@ -26,6 +26,17 @@ describe('LpcProjectConfigService', () => {
                         { name: 'Alpha', url: 'http://127.0.0.1:8080' }
                     ]
                 }
+            },
+            mcp: {
+                server: 'lpc',
+                transport: 'stdio',
+                static: true,
+                runtime: {
+                    compile: 'opt-in',
+                    test: 'opt-in',
+                    reload: 'explicit',
+                    debug: 'explicit'
+                }
             }
         };
 
@@ -37,6 +48,9 @@ describe('LpcProjectConfigService', () => {
         expect(config.compile?.mode).toBe('local');
         expect(config.compile?.local?.driverConfigPath).toBe('etc/config.test');
         expect(config.compile?.remote?.activeServer).toBe('Alpha');
+        expect(config.mcp?.server).toBe('lpc');
+        expect(config.mcp?.transport).toBe('stdio');
+        expect(config.mcp?.runtime?.reload).toBe('explicit');
     });
 
     test('loads lpc-support.json, parses config.hell, and keeps synced resolved fields in memory only', async () => {
@@ -62,6 +76,12 @@ describe('LpcProjectConfigService', () => {
                     activeServer: 'Alpha',
                     servers: [{ name: 'Alpha', url: 'http://127.0.0.1:8080' }]
                 }
+            },
+            mcp: {
+                server: 'lpc',
+                transport: 'stdio',
+                static: true,
+                runtime: { compile: 'opt-in', test: 'opt-in', reload: 'explicit', debug: 'explicit' }
             }
         }, null, 2));
         fs.writeFileSync(hellPath, [
@@ -87,6 +107,12 @@ describe('LpcProjectConfigService', () => {
         });
         expect(written.preprocessorDefines).toEqual(['__PACKAGE_DB__']);
         expect(written.compile.mode).toBe('local');
+        expect(written.mcp).toEqual({
+            server: 'lpc',
+            transport: 'stdio',
+            static: true,
+            runtime: { compile: 'opt-in', test: 'opt-in', reload: 'explicit', debug: 'explicit' }
+        });
     });
 
     test('resolves mudlib-relative include and simulated efun paths for consumers', async () => {
@@ -165,6 +191,28 @@ describe('LpcProjectConfigService', () => {
 
         expect(result?.resolved).toBeUndefined();
         expect(result?.lastSyncedAt).toBeUndefined();
+    });
+
+    test('normalizes invalid MCP declarations instead of retaining unsafe values', async () => {
+        const workspaceRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lpc-project-config-mcp-invalid-'));
+        const configPath = path.join(workspaceRoot, 'lpc-support.json');
+        const service = new LpcProjectConfigService();
+
+        fs.writeFileSync(configPath, JSON.stringify({
+            version: 1,
+            configHellPath: 'config.hell',
+            mcp: {
+                server: 'other-server',
+                transport: 'tcp',
+                runtime: { debug: 'enabled' }
+            }
+        }, null, 2));
+
+        const result = await service.loadForWorkspace(workspaceRoot);
+        const written = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+
+        expect(result?.mcp).toBeUndefined();
+        expect(written.mcp).toBeUndefined();
     });
 
     test('normalizes stale generated fields once while syncing config.hell facts into memory', async () => {

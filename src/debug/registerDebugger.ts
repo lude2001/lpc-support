@@ -112,7 +112,7 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
         vscode.debug.registerDebugConfigurationProvider(type, {
             resolveDebugConfiguration(folder, config) {
                 if (!config.type && !config.request) {
-                    config = { type, request: 'attach', name: vscode.l10n.t('Attach to FluffOS'), instance: 'dev' };
+                    config = { type, request: 'attach', name: vscode.l10n.t('Attach to FluffOS'), instance: 'project' };
                 }
                 launchArguments(folder, config);
                 if (!vscode.workspace.isTrusted || process.platform !== 'win32' || vscode.env.remoteName) {

@@ -127,6 +127,17 @@ The extension uses `lpc-support.json` at the workspace root as the project entry
     "this_player": ["/clone/user/user"],
     "environment": ["/inherit/room/room"]
   },
+  "mcp": {
+    "server": "lpc",
+    "transport": "stdio",
+    "static": true,
+    "runtime": {
+      "compile": "opt-in",
+      "test": "opt-in",
+      "reload": "explicit",
+      "debug": "explicit"
+    }
+  },
   "compile": {
     "mode": "local",
     "local": {
@@ -152,7 +163,13 @@ If you only need language features, `compile` can be omitted. If you want runtim
 
 Run **LPC: Configure LPC MCP** to copy or write a read-only stdio configuration. Run
 **LPC: Validate LPC MCP Setup** to check the sidecar, project configuration and five static tools.
-Static MCP does not read `LPC_MCP_AUTH_FILE` and does not require a runtime driver grant.
+Static and runtime MCP read the project configuration directly. `LPC_MCP_AUTH_FILE` is not required.
+
+Projects can declare the MCP contract in `lpc-support.json`. The declaration tells an AI
+client that the project provides the LPC stdio server and which capabilities are expected.
+It does not contain a client-specific configuration path, secret or runtime grant. Each AI
+client keeps its own MCP registration. Missing declarations remain compatible with older
+projects, and validation reports them as a warning.
 
 To use breakpoints, Watch, exception filters or browse live objects, see
 [Attach an editor to FluffOS](docs/editor-debug.md). Debugging is opt-in and local to Windows.
@@ -164,15 +181,15 @@ saved files. File notifications refresh the next query. An optional private
 cache outside the project speeds up subsequent launches.
 See the [stdio setup and tool contract](docs/mcp-definition.md).
 
-On Windows, [optional development tools](docs/mcp-runtime.md) can compile,
-test and reload individual files on a local FluffOS test instance. Run **LPC: Enable LPC Local Runtime Tools**
-once to enable compile and test from an existing local development policy. Use **LPC: Confirm LPC Local Runtime Reload**
-and **LPC: Confirm LPC Local Runtime Debugging** for separately confirmed capabilities. **LPC: Disable LPC Local Runtime Tools**
-removes the local activation. Reloading can destroy live state, and debugging can pause the entire driver.
+The MCP server reuses the driver and `lpccp` selected by the project's existing local
+compile configuration. The runtime capability declaration in `lpc-support.json` controls
+which compile, test and reload tools are listed. No separate authorization file, driver
+instance or driver startup argument is required. The driver may be started from the VS Code
+panel or by an AI using the same project configuration.
 
-[Runtime debugging](docs/mcp-debug.md) requires a separate Windows loopback DAP grant
-and a live heartbeat. Use only an isolated development instance. A breakpoint stops
-the entire driver. The default pause limit is 30 seconds.
+[Runtime debugging](docs/mcp-debug.md) reuses the current driver's loopback DAP settings
+when that driver build exposes them. A breakpoint stops the entire driver. The MCP client
+must be connected to the intended local project before using these tools.
 
 ## Platform support
 
@@ -188,10 +205,10 @@ FluffOS driver build lacks the underlying capability.
 | Runtime debugging (13 tools) | MCP debug + DAP | Yes | No | No |
 | Editor attach and loaded-object browser | VS Code / Cursor DAP | Yes | No | No |
 
-The released Windows MCP runtime path uses the local development driver's named-pipe
-compile service, one-time local runtime activation and loopback identity checks. The stage-six
-transport also has Unix domain socket support for Linux and macOS in the maintained driver and
-sidecar. Linux native `driver`, `lpccp` and Rust sidecar release builds, plus an isolated Jianghu Yingjie Zhuan
+The MCP runtime path uses the existing local development driver's named-pipe or Unix-domain
+socket compile service and the project's configured `lpccp`. The stage-six transport also has
+Unix domain socket support for Linux and macOS in the maintained driver and
+sidecar. Linux native `driver`, `lpccp` and Rust sidecar release builds, plus Jianghu Yingjie Zhuan's
 MCP compile/reload and Telnet regression, have been verified on the Medicus Debian 13 workstation.
 The project's retired `dev_test()` entry reports `test_missing` as an expected response, so the
 matrix footnote distinguishes tool-path validation from a project test fixture. macOS native
@@ -202,8 +219,8 @@ extension's runtime and editor-debug release paths outside Windows remain pendin
 Existing editor compilation backends remain separate from the MCP runtime matrix.
 
 `*` Linux and macOS compile/reload, plus the `lpc_test` fixture response, were validated through the
-Rust sidecar against isolated maintained-driver instances. Runtime debugging and editor attach
-remain Windows-only in this release matrix.
+Rust sidecar against maintained-driver instances. Runtime debugging and editor attach remain
+Windows-only in this release matrix.
 
 ## Project Configuration
 
@@ -216,6 +233,13 @@ Main consumed fields:
 - `version`
 - `configHellPath`
 - `instanceResolutionFunctions`
+- `mcp.server`
+- `mcp.transport`
+- `mcp.static`
+- `mcp.runtime.compile`
+- `mcp.runtime.test`
+- `mcp.runtime.reload`
+- `mcp.runtime.debug`
 - `compile.mode`
 - `compile.local.useSystemCommand`
 - `compile.local.lpccpPath`
