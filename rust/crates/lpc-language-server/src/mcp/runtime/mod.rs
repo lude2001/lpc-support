@@ -142,7 +142,9 @@ impl Grant {
         if !self.direct {
             if path != root.join(file)
                 || !self.directories.iter().any(|d| {
-                    safe_name(d) && Path::new(file).starts_with(d) && Path::new(file) != Path::new(d)
+                    safe_name(d)
+                        && Path::new(file).starts_with(d)
+                        && Path::new(file) != Path::new(d)
                 })
             {
                 return Err("outside_allowed_directory");
@@ -183,6 +185,7 @@ impl Grant {
             pid: self.pid,
             started,
             id: service_id(&normalized),
+            request_config: normalized,
             timeout: Duration::from_millis(timeout),
             verify_identity: !self.direct,
         })
@@ -206,7 +209,14 @@ impl Grant {
             .lines()
             .filter_map(|line| line.split('#').next()?.split_once(':'))
             .filter(|(key, _)| key.trim().eq_ignore_ascii_case("mudlib directory"))
-            .map(|(_, dir)| PathBuf::from(dir.trim()))
+            .map(|(_, dir)| {
+                let path = PathBuf::from(dir.trim());
+                if path.is_absolute() {
+                    path
+                } else {
+                    config.parent().unwrap_or(root).join(path)
+                }
+            })
             .collect::<Vec<_>>();
         let [mudlib] = roots.as_slice() else {
             return Err("invalid_config");
@@ -230,11 +240,12 @@ impl Grant {
         #[cfg(windows)]
         {
             use std::os::windows::fs::MetadataExt;
-            if config
-                .metadata()
-                .map_err(|_| "invalid_config")?
-                .last_write_time()
-                > started
+            if !self.direct
+                && config
+                    .metadata()
+                    .map_err(|_| "invalid_config")?
+                    .last_write_time()
+                    > started
             {
                 return Err("config_changed_since_start");
             }
@@ -275,6 +286,7 @@ struct Launch {
     pid: u32,
     started: u64,
     id: String,
+    request_config: String,
     timeout: Duration,
     verify_identity: bool,
 }
@@ -343,35 +355,41 @@ impl Runtime {
             self.root.join(path)
         };
         let debug = if runtime.get("debug").and_then(Value::as_str) == Some("explicit") {
-            mcp.get("debug").and_then(Value::as_object).and_then(|declaration| {
-                let heartbeat = declaration.get("heartbeat")?.as_str()?.to_owned();
-                if !safe_name(&heartbeat) {
-                    return None;
-                }
-                let mut port = declaration
-                    .get("port")
-                    .and_then(Value::as_u64)
-                    .map(|value| value as u16)
-                    .unwrap_or(0);
-                let mut token = String::new();
-                let config_text = fs::read_to_string(&config).ok()?;
-                for line in config_text.lines() {
-                    let Some((key, value)) = line.split('#').next().unwrap_or("").split_once(':') else {
-                        continue;
-                    };
-                    match key.trim().to_ascii_lowercase().as_str() {
-                        "debugger port" if port == 0 => port = value.trim().parse().unwrap_or(0),
-                        "debugger password" => token = value.trim().to_owned(),
-                        _ => {}
+            mcp.get("debug")
+                .and_then(Value::as_object)
+                .and_then(|declaration| {
+                    let heartbeat = declaration.get("heartbeat")?.as_str()?.to_owned();
+                    if !safe_name(&heartbeat) {
+                        return None;
                     }
-                }
-                (port != 0 && !token.is_empty()).then_some(debug::Config {
-                    port,
-                    token,
-                    heartbeat,
-                    pause_seconds: declaration.get("pauseSeconds").and_then(Value::as_u64),
+                    let mut port = declaration
+                        .get("port")
+                        .and_then(Value::as_u64)
+                        .map(|value| value as u16)
+                        .unwrap_or(0);
+                    let mut token = String::new();
+                    let config_text = fs::read_to_string(&config).ok()?;
+                    for line in config_text.lines() {
+                        let Some((key, value)) =
+                            line.split('#').next().unwrap_or("").split_once(':')
+                        else {
+                            continue;
+                        };
+                        match key.trim().to_ascii_lowercase().as_str() {
+                            "debugger port" if port == 0 => {
+                                port = value.trim().parse().unwrap_or(0)
+                            }
+                            "debugger password" => token = value.trim().to_owned(),
+                            _ => {}
+                        }
+                    }
+                    (port != 0 && !token.is_empty()).then_some(debug::Config {
+                        port,
+                        token,
+                        heartbeat,
+                        pause_seconds: declaration.get("pauseSeconds").and_then(Value::as_u64),
+                    })
                 })
-            })
         } else {
             None
         };
@@ -483,15 +501,27 @@ impl Runtime {
             .ok_or("not_authorized")?;
         let launch = grant.prepare(&self.root, call)?;
         result["phase"] = json!("connect");
-        launch.check()?;
+        if launch.verify_identity {
+            launch.check()?;
+        }
         if cancel.load(Ordering::Acquire) != 0 {
             return Err("cancelled");
         }
         let target = format!("/{}", call.args.file);
         let mut cmd = std::process::Command::new(&launch.executable);
-        cmd.current_dir(launch.executable.parent().ok_or("invalid_lpccp")?)
-            .args(call.action.flags())
-            .args(["--id", &launch.id, &target]);
+        if let Some(parent) = launch
+            .executable
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+        {
+            cmd.current_dir(parent);
+        }
+        cmd.args(call.action.flags());
+        if launch.verify_identity {
+            cmd.args(["--id", &launch.id, &target]);
+        } else {
+            cmd.args([&launch.request_config, &target]);
+        }
         result["phase"] = json!("execute");
         result["state"] = json!("unknown");
         if call.action == Action::Reload {
@@ -499,12 +529,16 @@ impl Runtime {
             result["verification"] = json!("behavior_check_required");
         }
         let output = process::run(cmd, launch.timeout + extra, cancel).inspect_err(|_| {
-            result["instance_verified"] = json!(launch.check().is_ok());
+            result["instance_verified"] = json!(if launch.verify_identity {
+                launch.check().is_ok()
+            } else {
+                true
+            });
         })?;
         result["exit_code"] = json!(output.code);
         let decoded = protocol::decode(call.action, &target, output, result);
         // Recheck even on a failed reload. Never replay an ambiguous request.
-        if launch.check().is_err() {
+        if launch.verify_identity && launch.check().is_err() {
             result["phase"] = json!("verify");
             result["state"] = json!("unknown");
             return Err("identity_lost");

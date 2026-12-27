@@ -152,7 +152,9 @@ fn derives_runtime_tools_from_project_configuration_without_auth_file() {
         }"#,
     )
     .unwrap();
-    let runtime = Runtime { root: root.canonicalize().unwrap() };
+    let runtime = Runtime {
+        root: root.canonicalize().unwrap(),
+    };
     let names = runtime
         .tools()
         .into_iter()
@@ -161,7 +163,50 @@ fn derives_runtime_tools_from_project_configuration_without_auth_file() {
     assert!(names.contains(&"lpc_compile".to_owned()));
     assert!(names.contains(&"lpc_test".to_owned()));
     assert!(names.contains(&"lpc_reload".to_owned()));
-    assert!(runtime.tools().iter().any(|tool| tool["name"] == "lpc_attach"));
+    assert!(
+        runtime
+            .tools()
+            .iter()
+            .any(|tool| tool["name"] == "lpc_attach")
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn direct_identity_resolves_relative_mudlib_and_normalizes_request_config() {
+    let root = std::env::temp_dir().join(format!("lpc-mcp-identity-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("config")).unwrap();
+    std::fs::create_dir_all(root.join("checks")).unwrap();
+    std::fs::write(root.join("checks/a.c"), "int a() { return 1; }\n").unwrap();
+    std::fs::write(root.join("config/config.dev"), "mudlib directory : ../\n").unwrap();
+    let config = root.join("config/config.dev").canonicalize().unwrap();
+    let grant = Grant {
+        direct: true,
+        project: root.canonicalize().unwrap(),
+        lpccp: Some(PathBuf::from("lpccp")),
+        debug: None,
+        config,
+        driver: PathBuf::new(),
+        pid: 0,
+        started: "0".to_owned(),
+        directories: Vec::new(),
+        allow: vec![Action::Compile],
+        timeout_ms: None,
+    };
+    let (_, started, config) = grant.identity(&root.canonicalize().unwrap()).unwrap();
+    assert_eq!(started, 0);
+    assert_eq!(
+        config,
+        root.join("config/config.dev").canonicalize().unwrap()
+    );
+    let call = Call::parse(
+        &json!({"name":"lpc_compile","arguments":{"instance":"project","file":"checks/a.c"}}),
+    )
+    .unwrap();
+    let launch = grant.prepare(&root.canonicalize().unwrap(), &call).unwrap();
+    assert!(!launch.request_config.starts_with(r"\\?\"));
+    assert!(launch.request_config.contains("/config/config.dev"));
     let _ = std::fs::remove_dir_all(root);
 }
 

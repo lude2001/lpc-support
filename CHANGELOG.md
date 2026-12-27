@@ -8,6 +8,8 @@
 - 运行时 MCP 现在直接复用项目现有的 driver 和 `lpccp` 配置。不再要求单独授权文件、隔离 driver 实例或特殊启动参数。
 - Removed the local runtime authorization and confirmation commands from the extension. Runtime tool availability follows the project's `lpc-support.json` MCP declaration.
 - 移除扩展中的本地运行时授权和确认命令。运行时工具是否出现由项目 `lpc-support.json` 中的 MCP 声明决定。
+- Fixed direct runtime reuse for standard FluffOS configurations that use a relative `mudlib directory`, including Windows named-pipe compile service requests and DAP heartbeat recovery.
+- 修复标准 FluffOS 配置使用相对 `mudlib directory` 时的直接运行时复用，包括 Windows 命名管道编译服务请求和 DAP 心跳恢复。
 
 - Added an optional `mcp` declaration to `lpc-support.json`. Projects can describe the LPC stdio server and its opt-in runtime capabilities without storing client-specific paths or credentials. Existing projects without the declaration remain compatible.
 - 新增 `lpc-support.json` 的可选 `mcp` 声明区块。项目可以描述 LPC stdio server 及所需的运行时能力，不保存客户端专用路径或凭据。没有该声明的旧项目继续兼容。
