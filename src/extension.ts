@@ -47,7 +47,7 @@ async function refreshStableMcpRuntime(context: vscode.ExtensionContext): Promis
 
     try {
         const runtime = resolveLanguageServerRuntime(context);
-        await syncStableMcpRuntime(runtime.command);
+        await syncStableMcpRuntime(runtime.command, { extensionRoot: context.extensionPath });
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.warn('LPC MCP stable runtime refresh failed.', error);

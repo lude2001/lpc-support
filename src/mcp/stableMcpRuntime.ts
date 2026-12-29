@@ -8,6 +8,7 @@ export interface StableMcpRuntimePathOptions {
     env?: NodeJS.ProcessEnv;
     homeDir?: string;
     dataRoot?: string;
+    extensionRoot?: string;
 }
 
 export function getStableMcpRuntimeCommand(options: StableMcpRuntimePathOptions = {}): string {
@@ -67,6 +68,7 @@ export async function syncStableMcpRuntime(
                 fileDigest(stableCommand)
             ]);
             if (sourceDigest.sha256 === targetDigest.sha256) {
+                await syncBundledEfunDocs(sourceCommand, stableCommand, options.extensionRoot);
                 return stableCommand;
             }
         }
@@ -82,25 +84,23 @@ export async function syncStableMcpRuntime(
         if (platform !== 'win32') {
             await fs.promises.chmod(temporaryCommand, sourceStat.mode & 0o777);
             await fs.promises.rename(temporaryCommand, stableCommand);
-            return stableCommand;
-        }
-
-        // On Windows, a running executable cannot be unlinked but can usually be renamed aside.
-        try {
-            await fs.promises.rename(temporaryCommand, stableCommand);
-        } catch (error) {
-            const code = (error as NodeJS.ErrnoException).code;
-            if (code !== 'EEXIST' && code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') {
-                throw error;
+        } else {
+            // On Windows, a running executable cannot be unlinked but can usually be renamed aside.
+            try {
+                await fs.promises.rename(temporaryCommand, stableCommand);
+            } catch (error) {
+                const code = (error as NodeJS.ErrnoException).code;
+                if (code !== 'EEXIST' && code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') {
+                    throw error;
+                }
+                if (fs.existsSync(stableCommand)) {
+                    await fs.promises.rename(stableCommand, backupCommand);
+                    movedExisting = true;
+                }
+                await fs.promises.rename(temporaryCommand, stableCommand);
+                await fs.promises.rm(backupCommand, { force: true }).catch(() => undefined);
             }
-            if (fs.existsSync(stableCommand)) {
-                await fs.promises.rename(stableCommand, backupCommand);
-                movedExisting = true;
-            }
-            await fs.promises.rename(temporaryCommand, stableCommand);
-            await fs.promises.rm(backupCommand, { force: true }).catch(() => undefined);
         }
-        return stableCommand;
     } catch (error) {
         if (movedExisting && !fs.existsSync(stableCommand)) {
             await fs.promises.rename(backupCommand, stableCommand).catch(() => undefined);
@@ -114,6 +114,92 @@ export async function syncStableMcpRuntime(
         throw error;
     } finally {
         await fs.promises.rm(temporaryCommand, { force: true }).catch(() => undefined);
+    }
+
+    await syncBundledEfunDocs(sourceCommand, stableCommand, options.extensionRoot);
+    return stableCommand;
+}
+
+function findEfunDocsDir(sourceCommand: string, extensionRoot?: string): string | undefined {
+    const candidates: string[] = [];
+    if (extensionRoot) {
+        candidates.push(extensionRoot);
+    }
+    let current = path.dirname(path.resolve(sourceCommand));
+    for (let i = 0; i < 6; i++) {
+        candidates.push(current);
+        const parent = path.dirname(current);
+        if (parent === current) {
+            break;
+        }
+        current = parent;
+    }
+    for (const candidate of candidates) {
+        const docsRoot = path.join(candidate, 'config', 'efun-docs');
+        if (fs.existsSync(path.join(docsRoot, 'docs'))) {
+            return docsRoot;
+        }
+    }
+    return undefined;
+}
+
+async function directoryManifestDigest(root: string): Promise<string> {
+    const hash = crypto.createHash('sha256');
+    const entries: string[] = [];
+    const walk = async (dir: string): Promise<void> => {
+        const children = await fs.promises.readdir(dir, { withFileTypes: true });
+        children.sort((a, b) => a.name.localeCompare(b.name));
+        for (const child of children) {
+            const full = path.join(dir, child.name);
+            if (child.isDirectory()) {
+                await walk(full);
+            } else if (child.isFile()) {
+                const stat = await fs.promises.stat(full);
+                const rel = path.relative(root, full).replace(/\\/g, '/');
+                entries.push(`${rel}:${stat.size}`);
+            }
+        }
+    };
+    await walk(root);
+    hash.update(entries.join('\n'));
+    return hash.digest('hex');
+}
+
+async function syncBundledEfunDocs(
+    sourceCommand: string,
+    stableCommand: string,
+    extensionRoot?: string
+): Promise<void> {
+    const sourceDocs = findEfunDocsDir(sourceCommand, extensionRoot);
+    if (!sourceDocs) {
+        return;
+    }
+    const targetConfigDir = path.join(path.dirname(stableCommand), 'config');
+    const targetDocs = path.join(targetConfigDir, 'efun-docs');
+    const sourceDigest = await directoryManifestDigest(sourceDocs);
+    if (fs.existsSync(path.join(targetDocs, 'docs'))) {
+        const targetDigest = await directoryManifestDigest(targetDocs).catch(() => '');
+        if (targetDigest === sourceDigest) {
+            return;
+        }
+    }
+    await fs.promises.mkdir(targetConfigDir, { recursive: true });
+    const tempDocs = `${targetDocs}.${process.pid}.${Date.now()}.tmp`;
+    const backupDocs = `${targetDocs}.old.${process.pid}.${Date.now()}`;
+    try {
+        await fs.promises.cp(sourceDocs, tempDocs, { recursive: true });
+        if (fs.existsSync(targetDocs)) {
+            await fs.promises.rename(targetDocs, backupDocs);
+        }
+        await fs.promises.rename(tempDocs, targetDocs);
+        await fs.promises.rm(backupDocs, { recursive: true, force: true }).catch(() => undefined);
+    } catch (error) {
+        if (!fs.existsSync(targetDocs) && fs.existsSync(backupDocs)) {
+            await fs.promises.rename(backupDocs, targetDocs).catch(() => undefined);
+        }
+        throw error;
+    } finally {
+        await fs.promises.rm(tempDocs, { recursive: true, force: true }).catch(() => undefined);
     }
 }
 
