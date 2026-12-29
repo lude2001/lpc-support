@@ -2,6 +2,19 @@
 
 所有 LPC[FluffOS] 扩展的重要用户可见变更都会记录在此文件中。
 
+## [0.64.6] - 2026-12-29
+
+- Redesigned direct runtime MCP mode around a single `ProjectConfig` / `DebugConfig` / `ServiceIdentity` model instead of legacy grant-file fields.
+- 将直连运行时 MCP 重设计为单一的 `ProjectConfig` / `DebugConfig` / `ServiceIdentity` 模型，移除旧授权模式遗留字段。
+- Fixed MCP breakpoints, logpoints and editor DAP `setBreakpoints` failing unconditionally in direct mode by sharing one project-root path boundary across compile, reload, test and debug targets.
+- 修复直连模式下 MCP 断点、日志点和编辑器 DAP `setBreakpoints` 必败的问题，编译、重载、测试与调试共享统一的项目根路径校验边界。
+- Restored real compile-service pipe/PID/start-time verification and DAP loopback peer PID checks; removed hardcoded `instance_verified: true` on failures and validated `configHellPath` against traversal.
+- 恢复编译服务管道/PID/启动时间校验与 DAP 回环对端 PID 校验；失败时如实返回 `instance_verified`，并对 `configHellPath` 增加路径穿越校验。
+- Isolated debug session change checks to `DebugConfig` fields so unrelated config edits do not terminate active sessions, and clarified `no leading /` in static MCP tool path descriptions.
+- 调试会话变更检查收敛至 `DebugConfig` 字段，避免无关配置变动误杀会话；并在静态 MCP 工具描述中明确相对路径不得带前导 `/`。
+- Added digest checks, atomic backup swapping on Windows and visible warning messages when refreshing the stable MCP sidecar executable.
+- 为稳定 MCP sidecar 同步增加摘要跳过、Windows 占用时的原子替换以及失败时的可见警告提示。
+
 ## [0.64.5] - 2026-12-27
 
 - Runtime MCP now reuses the project's existing driver and `lpccp` configuration directly. No separate authorization file, isolated driver instance or special driver startup arguments are required.

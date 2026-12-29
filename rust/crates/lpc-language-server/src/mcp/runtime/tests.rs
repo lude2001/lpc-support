@@ -108,16 +108,15 @@ fn denies_missing_or_project_owned_grants_and_injected_paths() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .canonicalize()
         .unwrap();
-    let runtime = Runtime { root: root.clone() };
+    let runtime = Runtime::new(root.clone());
     assert!(runtime.tools().is_empty());
     let call = Call::parse(
         &json!({"name":"lpc_reload","arguments":{"instance":"local","file":"checks/a.c"}}),
     )
     .unwrap();
-    assert_eq!(
-        runtime.execute(call, &AtomicU64::new(0))["reason"],
-        "not_authorized"
-    );
+    let result = runtime.execute(call, &AtomicU64::new(0));
+    assert_eq!(result["reason"], "not_authorized");
+    assert_eq!(result["instance_verified"], false);
     for file in [
         "-q",
         "/abs.c",
@@ -173,40 +172,115 @@ fn derives_runtime_tools_from_project_configuration_without_auth_file() {
 }
 
 #[test]
-fn direct_identity_resolves_relative_mudlib_and_normalizes_request_config() {
+fn project_config_resolves_relative_mudlib_and_shares_target_validation() {
     let root = std::env::temp_dir().join(format!("lpc-mcp-identity-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("config")).unwrap();
     std::fs::create_dir_all(root.join("checks")).unwrap();
     std::fs::write(root.join("checks/a.c"), "int a() { return 1; }\n").unwrap();
+    std::fs::write(root.join("checks/a.h"), "#define A 1\n").unwrap();
     std::fs::write(root.join("config/config.dev"), "mudlib directory : ../\n").unwrap();
-    let config = root.join("config/config.dev").canonicalize().unwrap();
-    let grant = Grant {
-        direct: true,
-        project: root.canonicalize().unwrap(),
-        lpccp: Some(PathBuf::from("lpccp")),
-        debug: None,
-        config,
-        driver: PathBuf::new(),
-        pid: 0,
-        started: "0".to_owned(),
-        directories: Vec::new(),
-        allow: vec![Action::Compile],
-        timeout_ms: None,
-    };
-    let (_, started, config) = grant.identity(&root.canonicalize().unwrap()).unwrap();
-    assert_eq!(started, 0);
+    std::fs::write(
+        root.join("lpc-support.json"),
+        r#"{
+            "configHellPath":"config/config.dev",
+            "compile":{"mode":"local","local":{"useSystemCommand":true}},
+            "mcp":{"server":"lpc","transport":"stdio","runtime":{"compile":"opt-in"}}
+        }"#,
+    )
+    .unwrap();
+    let canonical_root = root.canonicalize().unwrap();
+    let project = ProjectConfig::load(&canonical_root).unwrap();
     assert_eq!(
-        config,
+        project.config,
         root.join("config/config.dev").canonicalize().unwrap()
     );
+    assert!(!project.request_config.starts_with(r"\\?\"));
+    assert!(project.request_config.contains("/config/config.dev"));
+
     let call = Call::parse(
         &json!({"name":"lpc_compile","arguments":{"instance":"project","file":"checks/a.c"}}),
     )
     .unwrap();
-    let launch = grant.prepare(&root.canonicalize().unwrap(), &call).unwrap();
-    assert!(!launch.request_config.starts_with(r"\\?\"));
-    assert!(launch.request_config.contains("/config/config.dev"));
+    assert!(project.prepare_compile(&call).is_ok());
+    // Breakpoints/logpoints share the same project-root boundary with no empty directory block.
+    assert!(validate_project_file(&canonical_root, "checks/a.c", &[".c", ".lpc", ".h"]).is_ok());
+    assert!(validate_project_file(&canonical_root, "checks/a.h", &[".c", ".lpc", ".h"]).is_ok());
+    assert_eq!(
+        validate_project_file(&canonical_root, "/checks/a.c", &[".c", ".lpc", ".h"]).unwrap_err(),
+        "invalid_target"
+    );
+    assert_eq!(
+        validate_project_file(&canonical_root, "../checks/a.c", &[".c", ".lpc", ".h"]).unwrap_err(),
+        "invalid_target"
+    );
+
+    // Executing against a stopped driver must report instance_verified=false.
+    let runtime = Runtime::new(canonical_root.clone());
+    let result = runtime.execute(call, &AtomicU64::new(0));
+    assert_eq!(result["ok"], false);
+    assert_eq!(result["reason"], "service_unavailable");
+    assert_eq!(result["instance_verified"], false);
+
+    // Traversal in configHellPath must be rejected.
+    std::fs::write(
+        root.join("lpc-support.json"),
+        r#"{
+            "configHellPath":"../outside.dev",
+            "compile":{"mode":"local","local":{"useSystemCommand":true}},
+            "mcp":{"server":"lpc","transport":"stdio","runtime":{"compile":"opt-in"}}
+        }"#,
+    )
+    .unwrap();
+    assert_eq!(
+        ProjectConfig::load(&canonical_root).unwrap_err(),
+        "invalid_config"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn debug_only_manifest_still_exposes_debug_tools_and_keeps_debug_config_isolated() {
+    let root = std::env::temp_dir().join(format!("lpc-mcp-debug-only-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("config")).unwrap();
+    std::fs::write(
+        root.join("config/config.dev"),
+        "mudlib directory : ../\ndebugger port : 44711\ndebugger password : local-only\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("lpc-support.json"),
+        r#"{
+            "configHellPath":"config/config.dev",
+            "compile":{"mode":"local","local":{"useSystemCommand":true}},
+            "mcp":{"server":"lpc","transport":"stdio","runtime":{"debug":"explicit"},"debug":{"heartbeat":"data/dap-pulse","pauseSeconds":30}}
+        }"#,
+    )
+    .unwrap();
+    let canonical_root = root.canonicalize().unwrap();
+    let first = ProjectConfig::load(&canonical_root).unwrap();
+    let names = Runtime::new(canonical_root.clone())
+        .tools()
+        .into_iter()
+        .filter_map(|tool| tool["name"].as_str().map(str::to_owned))
+        .collect::<Vec<_>>();
+    assert!(names.contains(&"lpc_attach".to_owned()));
+    assert!(names.contains(&"lpc_breakpoint".to_owned()));
+    assert!(!names.contains(&"lpc_compile".to_owned()));
+
+    // Enabling compile must not change debug_cfg and therefore must not tear down an attached debug session.
+    std::fs::write(
+        root.join("lpc-support.json"),
+        r#"{
+            "configHellPath":"config/config.dev",
+            "compile":{"mode":"local","local":{"useSystemCommand":true}},
+            "mcp":{"server":"lpc","transport":"stdio","runtime":{"compile":"opt-in","debug":"explicit"},"debug":{"heartbeat":"data/dap-pulse","pauseSeconds":30}}
+        }"#,
+    )
+    .unwrap();
+    let second = ProjectConfig::load(&canonical_root).unwrap();
+    assert_eq!(first.debug, second.debug);
     let _ = std::fs::remove_dir_all(root);
 }
 

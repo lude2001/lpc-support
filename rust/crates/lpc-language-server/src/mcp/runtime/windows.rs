@@ -1,26 +1,18 @@
-use super::Launch;
+use super::ServiceIdentity;
 use std::{
-    ffi::OsString,
     fs::OpenOptions,
-    os::windows::{
-        ffi::OsStringExt,
-        io::{AsRawHandle, FromRawHandle, OwnedHandle},
-    },
-    path::PathBuf,
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
 };
 use windows_sys::Win32::{
     Foundation::FILETIME,
     System::{
         Pipes::GetNamedPipeServerProcessId,
-        Threading::{
-            GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-            QueryFullProcessImageNameW,
-        },
+        Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     },
 };
 
-pub(super) fn check(grant: &Launch) -> Result<(), &'static str> {
-    let name = format!(r"\\.\pipe\fluffos-lpccp-{}", grant.id);
+pub(super) fn check(service_id: &str) -> Result<ServiceIdentity, &'static str> {
+    let name = format!(r"\\.\pipe\fluffos-lpccp-{service_id}");
     // Close without a payload. The compile service dispatches only nonempty requests.
     let pipe = OpenOptions::new()
         .read(true)
@@ -33,24 +25,16 @@ pub(super) fn check(grant: &Launch) -> Result<(), &'static str> {
                 "service_unavailable"
             }
         })?;
-    if !grant.verify_identity {
-        return Ok(());
-    }
     let mut pid = 0;
     // SAFETY: pipe owns the live handle; the PID output is writable.
-    if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut pid) } == 0
-        || pid != grant.pid
-    {
+    if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut pid) } == 0 || pid == 0 {
         return Err("instance_mismatch");
     }
-    identity(pid, grant.started, &grant.driver)
+    let started = process_start_time(pid)?;
+    Ok(ServiceIdentity { pid, started })
 }
 
-pub(super) fn identity(
-    pid: u32,
-    started: u64,
-    driver: &std::path::Path,
-) -> Result<(), &'static str> {
+fn process_start_time(pid: u32) -> Result<u64, &'static str> {
     // SAFETY: a successful OpenProcess returns a unique owned handle.
     let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if raw.is_null() {
@@ -59,23 +43,13 @@ pub(super) fn identity(
     let process = unsafe { OwnedHandle::from_raw_handle(raw) };
     let mut times = [FILETIME::default(); 4];
     let [created, exit, kernel, user] = &mut times;
-    let mut buffer = vec![0u16; 32768];
-    let mut len = buffer.len() as u32;
-    // SAFETY: the handle remains owned, FILETIMEs are disjoint, and len is the buffer capacity.
+    // SAFETY: the handle remains owned and FILETIMEs are disjoint.
     unsafe {
-        if GetProcessTimes(process.as_raw_handle(), created, exit, kernel, user) == 0
-            || QueryFullProcessImageNameW(process.as_raw_handle(), 0, buffer.as_mut_ptr(), &mut len)
-                == 0
-        {
+        if GetProcessTimes(process.as_raw_handle(), created, exit, kernel, user) == 0 {
             return Err("identity_unavailable");
         }
     }
-    let start = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
-    let image = PathBuf::from(OsString::from_wide(&buffer[..len as usize]));
-    if start != started || image.canonicalize().ok().as_deref() != Some(driver) {
-        return Err("instance_mismatch");
-    }
-    Ok(())
+    Ok((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
 }
 
 // Verify the server half of this exact loopback connection before sending credentials.

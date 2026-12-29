@@ -1,5 +1,5 @@
 //! Editor DAP endpoint. Never relay arbitrary requests or client-supplied credentials.
-use super::super::grant;
+use super::super::debug_project;
 use super::*;
 use std::{
     io::{self, Write},
@@ -25,14 +25,7 @@ fn relative(root: &Path, local: &str) -> Result<String> {
 
 fn source(root: &Path, driver: &str) -> Result<PathBuf> {
     let name = driver.strip_prefix('/').unwrap_or(driver);
-    if !safe_name(name) || ![".c", ".lpc", ".h"].iter().any(|s| name.ends_with(s)) {
-        return Err("invalid_target");
-    }
-    let file = relative_path(root, name).map_err(|_| "source_unavailable")?;
-    if file != root.join(name) {
-        return Err("invalid_target");
-    }
-    Ok(file)
+    validate_project_file(root, name, &[".c", ".lpc", ".h"]).map_err(|_| "source_unavailable")
 }
 
 fn display(path: &Path) -> String {
@@ -98,14 +91,6 @@ impl Session {
                     &rt.root,
                     a["source"]["path"].as_str().ok_or("invalid_target")?,
                 )?;
-                if !self
-                    .grant
-                    .directories
-                    .iter()
-                    .any(|d| safe_name(d) && Path::new(&file).starts_with(d))
-                {
-                    return Err("outside_allowed_directory");
-                }
                 let items = a["breakpoints"].as_array().ok_or("invalid_breakpoints")?;
                 if items.len() > 100 {
                     return Err("breakpoint_limit");
@@ -234,7 +219,12 @@ fn serve(
             if let Some(s) = active.as_mut() {
                 s.pump()?;
                 if checked.elapsed() >= Duration::from_millis(400) {
-                    if grant(&rt, name).as_ref() != Ok(&s.grant) {
+                    if debug_project(&rt, name)
+                        .ok()
+                        .and_then(|p| p.debug)
+                        .as_ref()
+                        != Some(&s.debug_cfg)
+                    {
                         return Err("debug_permission_changed");
                     }
                     checked = Instant::now();
@@ -265,7 +255,7 @@ fn serve(
             match cmd {
                 "initialize" if active.is_none() => out.reply(&req, Ok(caps(zh)), zh)?,
                 "attach" if active.is_none() => {
-                    match grant(&rt, name).and_then(|g| Session::open(&rt, name, g)) {
+                    match debug_project(&rt, name).and_then(|p| Session::open(&rt, name, p)) {
                         Ok(s) => active = Some(s),
                         Err(e) => {
                             out.reply(&req, Err(e), zh)?;

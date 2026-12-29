@@ -2,8 +2,10 @@
 mod schema;
 pub mod session;
 mod wire;
-use super::{Action, Arguments, Grant, Runtime, alias, relative_path, safe_name};
-use serde::Deserialize;
+use super::{
+    Action, DebugConfig, INSTANCE_ALIAS, ProjectConfig, Runtime, alias, check_service,
+    relative_path, validate_project_file,
+};
 use serde_json::{Value, json};
 use session::Session;
 use std::{
@@ -39,33 +41,26 @@ pub(in crate::mcp) fn parse(p: &Value) -> Option<Call> {
     schema::parse(p)
 }
 
-#[derive(Clone, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Config {
-    pub(super) port: u16,
-    pub(super) token: String,
-    pub(super) heartbeat: String,
-    pub(super) pause_seconds: Option<u64>,
+fn debug_project(rt: &Runtime, name: &str) -> Result<ProjectConfig> {
+    if !alias(name) || name != INSTANCE_ALIAS {
+        return Err("debug_not_authorized");
+    }
+    let project = rt.config().map_err(|_| "debug_not_authorized")?;
+    if project.debug.is_none() {
+        return Err("debug_not_authorized");
+    }
+    Ok(project)
 }
 
-fn grant(rt: &Runtime, name: &str) -> Result<Grant> {
-    rt.read()
-        .and_then(|mut p| p.instances.remove(name))
-        .filter(|g| alias(name) && g.matches(&rt.root) && g.debug.is_some())
-        .ok_or("debug_not_authorized")
-}
-
-fn connect(rt: &Runtime, g: &Grant) -> Result<(TcpStream, PathBuf, Duration)> {
+fn connect(rt: &Runtime, project: &ProjectConfig) -> Result<(TcpStream, PathBuf, Duration)> {
     if !cfg!(windows) {
         return Err("unsupported_platform");
     }
-    let cfg = g.debug.as_ref().ok_or("debug_not_authorized")?;
-    let seconds = cfg.pause_seconds.unwrap_or(30);
+    let cfg = project.debug.as_ref().ok_or("debug_not_authorized")?;
     if cfg.port == 0
         || cfg.token.trim().is_empty()
         || cfg.token.len() > 512
-        || !(1..=30).contains(&seconds)
-        || !safe_name(&cfg.heartbeat)
+        || !(1..=30).contains(&cfg.pause_seconds)
     {
         return Err("invalid_debug_config");
     }
@@ -73,8 +68,7 @@ fn connect(rt: &Runtime, g: &Grant) -> Result<(TcpStream, PathBuf, Duration)> {
     if heartbeat != rt.root.join(&cfg.heartbeat) {
         return Err("invalid_heartbeat");
     }
-    let (driver, started, config) = g.identity(&rt.root)?;
-    let text = fs::read_to_string(config).map_err(|_| "invalid_config")?;
+    let text = fs::read_to_string(&project.config).map_err(|_| "invalid_config")?;
     let mut port = None;
     let mut password = false;
     for line in text.lines() {
@@ -91,32 +85,25 @@ fn connect(rt: &Runtime, g: &Grant) -> Result<(TcpStream, PathBuf, Duration)> {
     if port != Some(cfg.port) || !password {
         return Err("debugger_disabled_or_unprotected");
     }
+    // Bind the DAP peer check to the live driver serving this project's compile-service pipe.
+    let identity = check_service(&project.service_id)?;
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, cfg.port));
     let socket = TcpStream::connect_timeout(&address, Duration::from_secs(1))
         .map_err(|_| "dap_port_closed")?;
-    if !g.direct {
-        verify_peer(&socket, g, &driver, started, cfg.port)?;
-    }
-    Ok((socket, heartbeat, Duration::from_secs(seconds)))
+    verify_peer(&socket, &identity, cfg.port)?;
+    Ok((socket, heartbeat, Duration::from_secs(cfg.pause_seconds)))
 }
 
 #[cfg(windows)]
-fn verify_peer(
-    socket: &TcpStream,
-    g: &Grant,
-    driver: &std::path::Path,
-    started: u64,
-    port: u16,
-) -> Result<()> {
+fn verify_peer(socket: &TcpStream, identity: &super::ServiceIdentity, port: u16) -> Result<()> {
     super::windows::peer(
-        g.pid,
+        identity.pid,
         port,
         socket.local_addr().map_err(|_| "socket_error")?.port(),
-    )?;
-    super::windows::identity(g.pid, started, driver)
+    )
 }
 #[cfg(not(windows))]
-fn verify_peer(_: &TcpStream, _: &Grant, _: &std::path::Path, _: u64, _: u16) -> Result<()> {
+fn verify_peer(_: &TcpStream, _: &super::ServiceIdentity, _: u16) -> Result<()> {
     Err("unsupported_platform")
 }
 
@@ -130,7 +117,13 @@ impl State {
     fn close(&mut self, reason: &str) {
         if let Some(mut s) = self.current.take() {
             let verified = s.close();
-            self.last = json!({"session":s.id,"attached":false,"reason":reason,"heartbeatVerified":verified,"ok":verified&&reason=="disconnected"});
+            self.last = json!({
+                "session": s.id,
+                "attached": false,
+                "reason": reason,
+                "heartbeatVerified": verified,
+                "ok": verified && reason == "disconnected"
+            });
             if !verified {
                 self.last["alarm"] = json!("resume_unconfirmed_check_driver");
                 eprintln!(
@@ -147,7 +140,12 @@ impl State {
             .is_none_or(|t| t.elapsed() >= Duration::from_millis(400))
         {
             self.checked = Some(Instant::now());
-            if grant(rt, &s.name).as_ref() != Ok(&s.grant) {
+            if debug_project(rt, &s.name)
+                .ok()
+                .and_then(|p| p.debug)
+                .as_ref()
+                != Some(&s.debug_cfg)
+            {
                 result = Err("debug_permission_changed")
             }
         }
@@ -194,7 +192,7 @@ impl Controller {
             if s.paused() {
                 return failure("driver_paused");
             }
-            if call.action == Action::Test && s.name == call.args.instance {
+            if call.action == Action::Test && s.name == call.instance {
                 return failure("use_async_test_with_session");
             }
         }
@@ -244,8 +242,8 @@ impl Controller {
             }
             let _guard = self.busy.try_lock().map_err(|_| "runtime_busy")?;
             let name = a["instance"].as_str().ok_or("invalid_instance")?;
-            let g = grant(rt, name)?;
-            let s = Session::open(rt, name, g)?;
+            let project = debug_project(rt, name)?;
+            let s = Session::open(rt, name, project)?;
             let result = s.status();
             state.current = Some(s);
             return Ok(result);
@@ -262,7 +260,8 @@ impl Controller {
             state.close("disconnected");
             return Ok(state.last.clone());
         }
-        if grant(rt, &s.name).as_ref() != Ok(&s.grant) {
+        let current_project = debug_project(rt, &s.name)?;
+        if current_project.debug.as_ref() != Some(&s.debug_cfg) {
             state.close("debug_permission_changed");
             return Err("debug_permission_changed");
         }
@@ -270,17 +269,15 @@ impl Controller {
             if s.paused() {
                 return Err("driver_paused");
             }
-            if a["instance"] != s.name || !s.grant.allow.contains(&Action::Test) {
+            if a["instance"] != s.name || !current_project.allow.contains(&Action::Test) {
                 return Err("not_authorized");
             }
             let call = super::Call {
                 action: Action::Test,
-                args: Arguments {
-                    instance: s.name.clone(),
-                    file: a["file"].as_str().unwrap().to_string(),
-                },
+                instance: s.name.clone(),
+                file: a["file"].as_str().unwrap().to_string(),
             };
-            s.grant.prepare(&rt.root, &call)?;
+            current_project.prepare_compile(&call)?;
             return s.start_test(rt.clone(), call, self.busy.clone());
         }
         s.request(rt, call)

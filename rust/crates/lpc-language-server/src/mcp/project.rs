@@ -21,7 +21,7 @@ use std::{
 };
 type Failure = &'static str;
 
-fn validate_path(file: &str) -> Result<(), Failure> {
+pub(super) fn validate_path(file: &str) -> Result<(), Failure> {
     if file.is_empty()
         || file.contains([':', '\\', '\0'])
         || file.split('/').any(|s| matches!(s, "" | "." | ".."))

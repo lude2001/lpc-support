@@ -22,7 +22,7 @@ struct Test {
 pub(super) struct Session {
     pub(super) id: String,
     pub(super) name: String,
-    pub(super) grant: Grant,
+    pub(super) debug_cfg: DebugConfig,
     wire: wire::Wire,
     heartbeat: PathBuf,
     limit: Duration,
@@ -53,9 +53,10 @@ fn advanced(path: &PathBuf, prev: Option<u64>) -> bool {
     prev.zip(pulse(path)).is_some_and(|(a, b)| b > a)
 }
 impl Session {
-    pub(super) fn open(rt: &Runtime, name: &str, g: Grant) -> Result<Self> {
-        let (socket, heartbeat, limit) = connect(rt, &g)?;
-        let token = g.debug.as_ref().unwrap().token.clone();
+    pub(super) fn open(rt: &Runtime, name: &str, project: ProjectConfig) -> Result<Self> {
+        let (socket, heartbeat, limit) = connect(rt, &project)?;
+        let debug_cfg = project.debug.ok_or("debug_not_authorized")?;
+        let token = debug_cfg.token.clone();
         let mut s = Self {
             id: format!(
                 "{}-{}",
@@ -63,7 +64,7 @@ impl Session {
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ),
             name: name.to_owned(),
-            grant: g,
+            debug_cfg,
             wire: wire::Wire::new(socket)?,
             heartbeat,
             limit,
@@ -312,17 +313,7 @@ impl Session {
                 points.clear()
             }
         } else {
-            if !safe_name(file)
-                || ![".c", ".lpc", ".h"].iter().any(|ext| file.ends_with(ext))
-                || !self
-                    .grant
-                    .directories
-                    .iter()
-                    .any(|d| safe_name(d) && std::path::Path::new(file).starts_with(d))
-                || relative_path(&rt.root, file)? != rt.root.join(file)
-            {
-                return Err("invalid_target");
-            }
+            validate_project_file(&rt.root, file, &[".c", ".lpc", ".h"])?;
             if let Some(cond) = a["condition"].as_str() {
                 schema::expression(cond)?
             }

@@ -52,7 +52,7 @@ pub(super) fn tools() -> Vec<Value> {
                 _=>json!({"type":"string","minLength":1})
             };
         }
-        json!({"name":name,"description":format!("{description}. Saved files, project-relative / paths, 1-based lines and UTF-16 columns."),
+        json!({"name":name,"description":format!("{description}. Saved files, project-relative paths using / (no leading /), 1-based lines and UTF-16 columns."),
          "annotations":{"readOnlyHint":true,"openWorldHint":false},
          "inputSchema":{"type":"object","additionalProperties":false,"required":required,"properties":properties}})
     }).collect()

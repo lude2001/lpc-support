@@ -44,5 +44,10 @@ describe('stable MCP runtime', () => {
         fs.writeFileSync(source, 'version-next');
         await syncStableMcpRuntime(source, { platform: 'win32', dataRoot: path.join(root, 'stable') });
         expect(fs.readFileSync(stable, 'utf8')).toBe('version-next');
+
+        // Re-syncing identical contents is a no-op and preserves the file.
+        const mtimeBefore = fs.statSync(stable).mtimeMs;
+        await syncStableMcpRuntime(source, { platform: 'win32', dataRoot: path.join(root, 'stable') });
+        expect(fs.statSync(stable).mtimeMs).toBe(mtimeBefore);
     });
 });
