@@ -69,6 +69,12 @@ The MCP server does not start a second driver and does not require the driver to
 
 MCP server 不会启动第二个 driver，也不要求 driver 必须由某个特定客户端启动。它复用项目现有配置选定的编译服务。如果同一项目存在多个实例，使用项目配置对应的服务路径。你可以继续按原来的方式启动或重启 driver。
 
+## Stable sidecar sync / 稳定 sidecar 同步
+
+When the extension activates, it syncs both `lpc-language-server` and its sibling `config/efun-docs/` resources into the stable user-data directory (on Windows: `%LOCALAPPDATA%\LpcSupport\mcp-runtime\`) so external MCP clients do not need versioned extension paths. Identical binaries and doc manifests are skipped. On Windows, a locked executable is swapped atomically via a temporary rename and any unrecoverable lock displays a warning instead of failing silently.
+
+扩展激活时会把 `lpc-language-server` 及配套的 `config/efun-docs/` 一并同步到稳定用户数据目录（Windows 为 `%LOCALAPPDATA%\LpcSupport\mcp-runtime\`），外部 MCP 客户端无需写死带版本号的扩展路径。文件未变化时跳过复制；Windows 上如遇运行中占用，会通过临时重命名原子替换，无法替换时弹出可见警告而非静默吞错。
+
 The response includes operation, instance, target, phase, reason, exit_code, compile_status, test_status, elapsed_ms and state. A reload response names the requested entry in `affected`. The client must inspect `state=unknown` before retrying because the driver may have executed the request.
 
 每个 MCP 进程串行执行，客户端默认限时 15 秒，可配置 100–120000 毫秒。超时或取消只能终止客户端，driver 可能已经执行请求。遇到 `state=unknown` 时先检查对象状态，不要自动重复。

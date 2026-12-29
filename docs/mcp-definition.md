@@ -122,7 +122,7 @@ Example result with an illustrative project ID follows.
 | Field | Meaning / 说明 |
 | --- | --- |
 | `ok` | One static target. 一个静态目标。 |
-| `not_found` | No definition at this point. 此位置没有找到定义。 |
+| `not_found` | No result (for example, no definition at this point or zero diagnostics for `lpc_diagnostics`). 没有匹配结果（例如此位置没有定义，或 `lpc_diagnostics` 无诊断项且 `items` 为空）。 |
 | `uncertain` | Multiple candidates, unresolved member or workspace fallback. 多个候选、未解析的成员或全局同名回退，不证明运行时目标。 |
 | `items[].source` | `local`, `visible`, `macro`, `directive`, `scoped`, `member`, `workspace_fallback`. 对应本文件、可见依赖、宏、指令、限定名、成员和工作区回退。 |
 | `nextCursor` | Up to 50 targets per page. Repeat the same arguments with `cursor` set to this value. 每页最多 50 项，续查需保持原文件、坐标及会话。 |
